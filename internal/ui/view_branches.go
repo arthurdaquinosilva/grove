@@ -158,7 +158,7 @@ func (m Model) refLines(w int) []string {
 	out := []string{style.S.Big.Render(format.Truncate(repo.Clean(r.Short), w))}
 	out = append(out, style.S.Muted.Render(format.Truncate(r.Name, w)), "")
 	const kw = 11
-	out = append(out, kv("points at", short(r.Commit)+" "+style.S.Text.Render(format.Truncate(repo.Clean(r.Subject), max(0, w-kw-8))), kw))
+	out = append(out, kv("points at", short(r.Commit)+" "+style.S.Text.Render(format.Truncate(repo.Clean(r.Subject), max(0, w-kw-idw()-1))), kw))
 	if r.Type == "tag" {
 		out = append(out, kv("tag object", short(r.ID)+style.S.Muted.Render(" an annotated tag: its own object"), kw))
 	}

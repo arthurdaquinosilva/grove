@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 
+	"github.com/arthurdaquinosilva/grove/internal/git"
 	"github.com/arthurdaquinosilva/grove/internal/repo"
 	"github.com/arthurdaquinosilva/tuikit/frametest"
 	"github.com/arthurdaquinosilva/tuikit/style"
@@ -68,7 +69,7 @@ func clock() time.Time { return repo.DemoNow() }
 
 // demoModel is a model that has read the demo repository.
 func demoModel(w, h int) Model {
-	var m tea.Model = New(Options{Version: "test", Source: repo.NewDemo(), Now: clock, Interval: -1})
+	var m tea.Model = New(Options{Version: "test", Source: repo.NewDemo(), Now: clock, Interval: -1, Settle: -1})
 	m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	m = run(m, m.Init())
 	m = run(m, m.(Model).ensure())
@@ -368,5 +369,58 @@ func TestParagraphs(t *testing.T) {
 	want := "Subject||A paragraph wrapped by its author.||* item one|  continued by hand|* item two||Last."
 	if got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// Repositories with many objects abbreviate ids to more characters: every
+// view must still fit.
+func TestLongAbbreviations(t *testing.T) {
+	defer git.SetAbbrev(7)
+	for _, sz := range frametest.Sizes {
+		base := demoModel(sz[0], sz[1])
+		git.SetAbbrev(12) // after reading the demo, which says 7
+		if idw() != 12 {
+			t.Fatal("abbreviation not set")
+		}
+		for _, s := range screens {
+			m := press(base, strings.Fields(s.keys)...).(Model)
+			frametest.Check(t, fmt.Sprintf("abbrev12/%dx%d/%s", sz[0], sz[1], s.name), m.View(), sz[0], sz[1])
+			if m.plan != nil || s.name == "learn" || s.name == "help" {
+				continue
+			}
+			bw, _ := m.bodySize()
+			w := detailWidth(bw) - 6
+			for _, l := range m.detailLines() {
+				if lw := ansi.StringWidth(ansi.Strip(l)); lw > w {
+					t.Errorf("%dx%d %s: detail line is %d wide, the card %d: %q", sz[0], sz[1], s.name, lw, w, ansi.Strip(l))
+				}
+			}
+		}
+	}
+}
+
+// Holding a key moves the selection many times: only where it comes to
+// rest is read.
+func TestDetailWaitsForTheSelectionToSettle(t *testing.T) {
+	var m tea.Model = New(Options{Source: repo.NewDemo(), Now: clock, Interval: -1})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 160, Height: 48})
+	m = run(m, m.Init())
+	var cmds []tea.Cmd
+	for i := 0; i < 5; i++ {
+		var cmd tea.Cmd
+		m, cmd = m.Update(key("down"))
+		cmds = append(cmds, cmd)
+	}
+	for _, cmd := range cmds {
+		m = run(m, cmd) // each a settle tick: only the last finds the selection where it left it
+	}
+	mm := m.(Model)
+	for i := 1; i < 5; i++ { // passed over
+		if mm.details[mm.commits[i].ID] != nil {
+			t.Errorf("commit %d was read on the way past", i)
+		}
+	}
+	if mm.details[mm.selectedCommitID()] == nil {
+		t.Error("the selected commit was not read")
 	}
 }

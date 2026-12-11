@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,7 +40,8 @@ func TestOpen(t *testing.T) {
 	if _, _, err := Open(dir); err != ErrNotRepo {
 		t.Fatalf("empty dir: got %v, want ErrNotRepo", err)
 	}
-	run(t, dir, "init", "-q", "-b", "trunk")
+	run(t, dir, "init", "-q")
+	run(t, dir, "symbolic-ref", "HEAD", "refs/heads/trunk")
 	g, info, err := Open(dir)
 	if err != nil || info.Branch != "trunk" || info.Head != "" {
 		t.Fatalf("before first commit: %+v, %v", info, err)
@@ -79,7 +81,8 @@ func TestOpen(t *testing.T) {
 // commit lost to reset --hard, and a work tree with every kind of change.
 func history(t *testing.T) (string, *Git) {
 	dir := t.TempDir()
-	run(t, dir, "init", "-q", "-b", "main")
+	run(t, dir, "init", "-q")
+	run(t, dir, "symbolic-ref", "HEAD", "refs/heads/main")
 	write(t, dir, "README.md", "hello\n")
 	write(t, dir, "old name.txt", "x\n")
 	run(t, dir, "add", ".")
@@ -251,5 +254,88 @@ func TestClean(t *testing.T) {
 	}
 	if got := Clean("bad\xffbyte"); got != "bad�byte" {
 		t.Errorf("Clean = %q", got)
+	}
+}
+
+// Pick predicts what git cherry-pick would do: apply cleanly, stop in
+// conflict, or stop because the change is already there.
+func TestPick(t *testing.T) {
+	dir := t.TempDir()
+	run(t, dir, "init", "-q")
+	run(t, dir, "symbolic-ref", "HEAD", "refs/heads/main")
+	write(t, dir, "f.txt", "one\n")
+	run(t, dir, "add", ".")
+	run(t, dir, "commit", "-q", "-m", "base")
+	run(t, dir, "checkout", "-q", "-b", "other")
+	write(t, dir, "f.txt", "theirs\n")
+	run(t, dir, "commit", "-q", "-am", "theirs")
+	clash := run(t, dir, "rev-parse", "HEAD")
+	write(t, dir, "g.txt", "new\n")
+	run(t, dir, "add", ".")
+	run(t, dir, "commit", "-q", "-m", "clean")
+	clean := run(t, dir, "rev-parse", "HEAD")
+	run(t, dir, "checkout", "-q", "main")
+	write(t, dir, "f.txt", "ours\n")
+	write(t, dir, "g.txt", "new\n")
+	run(t, dir, "add", ".")
+	run(t, dir, "commit", "-q", "-m", "ours, and g already")
+	g, _, _ := Open(dir)
+	ctx := context.Background()
+	if v, _ := git.ParseVersion(run(t, dir, "version")); git.Older(v, [3]int{2, 40, 0}) {
+		if _, err := g.Pick(ctx, "main", clash); err == nil {
+			t.Error("git before 2.40 cannot pick in advance: Pick should say so")
+		}
+		t.Skip("git merge-tree --merge-base needs 2.40")
+	}
+	if p, err := g.Pick(ctx, "main", clash); err != nil || len(p.Conflicts) != 1 || p.Conflicts[0] != "f.txt" {
+		t.Errorf("conflicting pick: %+v %v", p, err)
+	}
+	if p, err := g.Pick(ctx, "main", clean); err != nil || !p.Empty {
+		t.Errorf("already applied pick: %+v %v", p, err)
+	}
+	if st, _ := g.Status(ctx); len(st.Files) != 0 {
+		t.Errorf("Pick touched the work tree or index: %+v", st.Files)
+	}
+}
+
+func TestAbbrev(t *testing.T) {
+	dir, g := history(t)
+	ctx := context.Background()
+	head := run(t, dir, "rev-parse", "HEAD")
+	run(t, dir, "config", "core.abbrev", "12")
+	s, err := g.Abbrev(ctx, head)
+	if err != nil || len(s) != 12 || !strings.HasPrefix(head, s) {
+		t.Errorf("abbrev with core.abbrev=12: %q %v", s, err)
+	}
+	if info, _ := g.Info(ctx); info.Abbrev != 12 {
+		t.Errorf("info.Abbrev = %d", info.Abbrev)
+	}
+}
+
+// A huge diff is cut at DiffMax: its last hunk is shown but not applied.
+func TestHugeDiffIsCut(t *testing.T) {
+	dir, g := history(t)
+	var b strings.Builder
+	for b.Len() < 3*DiffMax {
+		b.WriteString("a line of a generated file that nobody should read whole\n")
+	}
+	write(t, dir, "huge.txt", b.String())
+	ctx := context.Background()
+	d, err := g.Diff(ctx, git.FileStatus{Path: "huge.txt", Kind: git.Untracked}, false)
+	if err != nil || !d.Truncated || len(d.Hunks) != 1 || d.Patch(0) != "" {
+		t.Fatalf("huge untracked diff: truncated %v, %d hunks, %v", d.Truncated, len(d.Hunks), err)
+	}
+	if n := len(d.Hunks[0].Lines); n == 0 || n > DiffMax/40 {
+		t.Errorf("%d lines kept", n)
+	}
+}
+
+// A git older than MinVersion is refused with a message saying so.
+func TestOldGitRefused(t *testing.T) {
+	v, _ := git.ParseVersion(run(t, t.TempDir(), "version"))
+	_, _, err := Open(t.TempDir())
+	var old *OldGitError
+	if git.Older(v, git.MinVersion) != errors.As(err, &old) {
+		t.Errorf("git %v: Open said %v", v, err)
 	}
 }

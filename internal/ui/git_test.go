@@ -29,7 +29,8 @@ func TestDiffFollowsTheWorkTree(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	git("init", "-q", "-b", "main")
+	git("init", "-q")
+	git("symbolic-ref", "HEAD", "refs/heads/main")
 	write("one\n")
 	git("add", ".")
 	git("commit", "-q", "-m", "first")

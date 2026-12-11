@@ -48,6 +48,13 @@ a partial clone never goes to the network. The only commands that change anythin
 `git restore --staged`, `git apply --cached` (staging) and `git branch` (rescuing a lost commit), and only when you
 press `s`, `u` or `b`.
 
+Previews are checked against git itself: a test makes random repositories, runs the real rebase, reset,
+cherry-pick or push, and compares what git created and orphaned with what grove said. Cherry-pick previews use
+`git merge-tree` to say in advance whether the pick would conflict, and in which files, or would be empty.
+
+grove needs git 2.23 or newer, and uses newer features when it finds them (ahead/behind counts in one command from
+2.41, conflict prediction from 2.40, no lazy fetching from 2.44).
+
 It reloads by itself when HEAD, a ref, the reflog or the index changes, and reads the newest 3000 commits, which
 takes well under a second even in git's own history.
 

@@ -302,3 +302,19 @@ func ParseBatchCheck(line string) (Object, bool) {
 	}
 	return Object{ID: f[0], Type: f[1], Size: n}, true
 }
+
+// ParseMergeTree reads `git merge-tree --write-tree -z --name-only
+// --no-messages`: the resulting tree, then the paths left in conflict.
+func ParseMergeTree(b []byte) (tree string, conflicts []string) {
+	f := fields(b)
+	if len(f) == 0 || !IsID(f[0]) {
+		return "", nil
+	}
+	for _, p := range f[1:] {
+		if p == "" {
+			break
+		}
+		conflicts = append(conflicts, p)
+	}
+	return f[0], conflicts
+}

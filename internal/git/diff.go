@@ -10,6 +10,14 @@ type FileDiff struct {
 	Header []string // "diff --git", "index", "---", "+++" … up to the first hunk
 	Hunks  []Hunk
 	Binary bool
+	// Truncated means the diff was cut short, so its last hunk may be
+	// partial: it can be shown but not applied (Patch refuses it).
+	Truncated bool
+}
+
+// Whole reports whether hunk i arrived complete, so it can be applied.
+func (d FileDiff) Whole(i int) bool {
+	return i >= 0 && i < len(d.Hunks) && !(d.Truncated && i == len(d.Hunks)-1)
 }
 
 // Hunk is one "@@ -a,b +c,d @@" section of a diff.
@@ -110,7 +118,7 @@ func rangeOf(s string) (start, n int, ok bool) {
 // header followed by that hunk. Applying it stages (or, with -R, unstages)
 // exactly that hunk.
 func (d FileDiff) Patch(i int) string {
-	if i < 0 || i >= len(d.Hunks) {
+	if !d.Whole(i) {
 		return ""
 	}
 	var b strings.Builder

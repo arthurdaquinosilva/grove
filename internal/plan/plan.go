@@ -85,6 +85,13 @@ func Make(ctx context.Context, src repo.Source, op Op, in Input) (Plan, error) {
 		return Plan{}, fmt.Errorf("there are no commits yet")
 	}
 	p := Plan{Op: op}
+	// A target given by id goes into the command as git's own unambiguous
+	// abbreviation.
+	if t := in.Target; t.Commit != "" && strings.HasPrefix(t.Commit, t.Name) {
+		if s, err := src.Abbrev(ctx, t.Commit); err == nil {
+			in.Target.Name = s
+		}
+	}
 	var err error
 	switch op {
 	case Reset:
@@ -398,6 +405,22 @@ func (p *Plan) cherryPick(ctx context.Context, src repo.Source, in Input) error 
 	if err != nil || len(tc) == 0 {
 		return fmt.Errorf("cannot read %s: %v", t.Name, err)
 	}
+	if len(tc[0].Parents) == 1 {
+		pick, err := src.Pick(ctx, in.Head, t.Commit)
+		switch {
+		case err != nil:
+			p.Warn = append(p.Warn, "This git cannot work out a pick in advance (git merge-tree --merge-base needs 2.40): it may stop with conflicts, or because the change is already here.")
+		case pick.Empty:
+			p.Noop = true
+			p.After = clone(p.Before)
+			p.Summary = []string{fmt.Sprintf("%s already has the change %s makes: the pick would be empty, and git stops instead of making an empty commit (git cherry-pick --skip moves on).",
+				who, git.Short(t.Commit))}
+			return nil
+		case len(pick.Conflicts) > 0:
+			p.Warn = append(p.Warn, fmt.Sprintf("git would stop with conflicts in %s: the change touches lines %s changed differently. You would edit them, git add, and git cherry-pick --continue (or --abort).",
+				list(pick.Conflicts, 3), who))
+		}
+	}
 	n := Node{Commit: tc[0], New: true}
 	n.ID, n.Parents = NewID(1), []string{in.Head}
 	p.Created = 1
@@ -473,6 +496,14 @@ func (p *Plan) forcePush(ctx context.Context, src repo.Source, in Input) error {
 		}
 	}
 	return nil
+}
+
+// list names up to max items, then how many more.
+func list(items []string, max int) string {
+	if len(items) <= max {
+		return strings.Join(items, ", ")
+	}
+	return strings.Join(items[:max], ", ") + fmt.Sprintf(" and %d more", len(items)-max)
 }
 
 func files(n int) string {

@@ -137,6 +137,35 @@ func TestParseDiff(t *testing.T) {
 	}
 }
 
+func TestParseVersion(t *testing.T) {
+	for in, want := range map[string][3]int{
+		"git version 2.54.0 (Apple Git-157)": {2, 54, 0},
+		"git version 2.39.5":                 {2, 39, 5},
+		"git version 2.45.0.windows.1":       {2, 45, 0},
+		"git version 2.47.0-rc1":             {2, 47, 0},
+	} {
+		if got, ok := ParseVersion(in); !ok || got != want {
+			t.Errorf("%q: %v %v", in, got, ok)
+		}
+	}
+	if _, ok := ParseVersion("hub version 2.14"); ok {
+		t.Error("not git")
+	}
+	if !Older([3]int{2, 22, 9}, MinVersion) || Older([3]int{2, 23, 0}, MinVersion) {
+		t.Error("Older")
+	}
+}
+
+func TestParseMergeTree(t *testing.T) {
+	tree, cs := ParseMergeTree([]byte(idA + "\x00a.txt\x00b c.txt\x00\x00"))
+	if tree != idA || len(cs) != 2 || cs[1] != "b c.txt" {
+		t.Errorf("%s %q", tree, cs)
+	}
+	if tree, cs := ParseMergeTree([]byte(idB + "\x00")); tree != idB || cs != nil {
+		t.Errorf("clean: %s %q", tree, cs)
+	}
+}
+
 // The parsers read whatever git prints, and repositories are hostile: no
 // input may make them panic.
 func FuzzParsers(f *testing.F) {
@@ -157,5 +186,7 @@ func FuzzParsers(f *testing.F) {
 			d.Patch(i)
 		}
 		ParseTrack(string(b))
+		ParseMergeTree(b)
+		ParseVersion(string(b))
 	})
 }

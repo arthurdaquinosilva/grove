@@ -23,6 +23,7 @@ type Info struct {
 	Head    string // HEAD's full commit id, or "" before the first commit
 	State   string // an operation in progress: "rebasing", "merging"…, or ""
 	Shallow bool   // history was cut by a shallow clone
+	Abbrev  int    // how many characters git abbreviates ids to here
 }
 
 // ErrNotRepo means dir is not inside a git work tree.
@@ -33,6 +34,12 @@ var ErrNotRepo = errors.New("not a git repository")
 type Query struct {
 	Include, Exclude []string
 	Max              int // 0 for no limit
+}
+
+// Pick is the outcome of applying one commit's change on top of another.
+type Pick struct {
+	Empty     bool     // the change is already there: git would stop with an empty commit
+	Conflicts []string // paths git would stop in conflict on
 }
 
 // Source reads a repository. Every method may be called from any
@@ -59,6 +66,14 @@ type Source interface {
 	// not compare changes (too long a history, or missing blobs) and may
 	// list some git would skip.
 	RebasePicks(ctx context.Context, upstream, head string) (picks []git.Commit, exact bool, err error)
+
+	// Pick works out what cherry-picking commit onto onto would give,
+	// without touching the work tree or index (it may write objects).
+	Pick(ctx context.Context, onto, commit string) (Pick, error)
+
+	// Abbrev is the shortest unambiguous abbreviation of id, at least as
+	// long as git's usual one here: safe to put in a command.
+	Abbrev(ctx context.Context, id string) (string, error)
 
 	Object(ctx context.Context, id string) (git.Object, error)
 	Tree(ctx context.Context, id string) ([]git.TreeEntry, error)

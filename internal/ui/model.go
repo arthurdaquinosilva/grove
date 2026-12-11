@@ -57,6 +57,10 @@ type Options struct {
 	// Interval between checks for changes made outside grove; 2 s when
 	// zero, never when negative (tests).
 	Interval time.Duration
+	// Settle is how long the selection must rest before its detail is
+	// read, so holding a key does not start a git command per row; 80 ms
+	// when zero, none when negative (tests).
+	Settle time.Duration
 }
 
 // logMax is how many commits the graph reads: plenty to browse, and quick
@@ -81,6 +85,8 @@ type Model struct {
 	version  string
 	clock    func() time.Time
 	interval time.Duration
+	settle   time.Duration
+	moves    int // counts selection moves, to know when one has settled
 
 	src     repo.Source
 	info    repo.Info
@@ -134,6 +140,10 @@ func New(opts Options) Model {
 	if m.interval == 0 {
 		m.interval = 2 * time.Second
 	}
+	m.settle = opts.Settle
+	if m.settle == 0 {
+		m.settle = 80 * time.Millisecond
+	}
 	return m
 }
 
@@ -148,6 +158,19 @@ func (m Model) Init() tea.Cmd {
 }
 
 type tickMsg struct{}
+
+// settledMsg says the selection has not moved since move n.
+type settledMsg struct{ n int }
+
+// settled reads the selection's detail once it has rested: m.moves must
+// already count the move that called it.
+func (m Model) settled() tea.Cmd {
+	if m.settle < 0 {
+		return m.ensure()
+	}
+	n := m.moves
+	return tea.Tick(m.settle, func(time.Time) tea.Msg { return settledMsg{n} })
+}
 
 func (m Model) tick() tea.Cmd {
 	if m.interval < 0 {
@@ -177,6 +200,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, m.loadStatus())
 		}
 		return m, tea.Batch(append(cmds, m.tick())...)
+	case settledMsg:
+		if msg.n == m.moves {
+			return m, m.ensure()
+		}
+		return m, nil
 	case repoMsg:
 		m.busy = false
 		m.apply(msg)
@@ -228,6 +256,7 @@ func (m *Model) apply(r repoMsg) {
 	selected := m.selectedCommitID()
 	selRef := m.selectedRefName()
 	m.info, m.stamp = r.info, r.stamp
+	git.SetAbbrev(r.info.Abbrev)
 	m.commits, m.reflog, m.lost = r.commits, r.reflog, r.lost
 	m.index = make(map[string]int, len(m.commits))
 	gc := make([]graph.Commit, len(m.commits))

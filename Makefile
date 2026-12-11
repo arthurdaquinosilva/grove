@@ -6,7 +6,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 # credentials rather than the public module proxy.
 export GOPRIVATE ?= github.com/arthurdaquinosilva/*
 
-.PHONY: build run check test frames live-frames screenshots fuzz
+.PHONY: build run check test frames live-frames screenshots fuzz verify test-git-versions
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/grove
@@ -39,4 +39,27 @@ fuzz: ## run every fuzz target for FUZZTIME each (default 30s)
 		for t in $$(go test -list '^Fuzz' $$pkg | grep '^Fuzz'); do \
 			echo "== $$pkg $$t"; go test $$pkg -run '^$$' -fuzz "^$$t\$$" -fuzztime $(FUZZTIME) || exit 1; \
 		done; \
+	done
+
+verify: ## check previews against real git in many random repositories (VERIFY=n, default 100)
+	GROVE_VERIFY=$(or $(VERIFY),100) go test ./internal/plan -run TestPreviewsMatchGit -count=1 -v -timeout 30m | grep -E "checked|FAIL|ok|verify_test"
+
+# Test binaries built for Linux run against older gits in containers.
+# bin/ is under $HOME, which colima shares with its VM.
+GIT_IMAGES ?= golang:1.26-bookworm alpine:3.11
+GIT_TOO_OLD ?= alpine:3.10
+LINUX_ARCH ?= $(shell go env GOARCH)
+
+test-git-versions: ## the tests against git 2.39 and 2.24, and that 2.22 is refused
+	@mkdir -p bin/linux
+	@for p in git repo plan ui; do GOOS=linux GOARCH=$(LINUX_ARCH) CGO_ENABLED=0 go test -c -o bin/linux/$$p.test ./internal/$$p || exit 1; done
+	@for img in $(GIT_IMAGES); do \
+		docker run --rm -v "$(CURDIR)/bin/linux":/t $$img sh -c \
+			'command -v git >/dev/null || apk add -q --no-cache git >/dev/null; git --version; cd /tmp; s=0; \
+			for p in git repo plan ui; do /t/$$p.test -test.count=1 >/tmp/out 2>&1 || { s=1; grep -v "^        " /tmp/out | tail -20; }; done; \
+			[ $$s = 0 ] && echo PASS || { echo FAIL; exit 1; }' || exit 1; \
+	done
+	@for img in $(GIT_TOO_OLD); do \
+		docker run --rm -v "$(CURDIR)/bin/linux":/t $$img sh -c \
+			'apk add -q --no-cache git >/dev/null; git --version; cd /tmp; /t/repo.test -test.run TestOldGitRefused -test.v | grep -E "^(---|PASS|FAIL)"' || exit 1; \
 	done

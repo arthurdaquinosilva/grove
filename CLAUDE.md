@@ -52,5 +52,10 @@ What grove should do, as agreed when it was planned (2026-12-11). Like pulse, it
   776-commit history, git.git as a blobless partial clone (86k commits, 1000 refs: loads in under a second), an
   empty repository, detached HEAD, a mid-merge conflict, a submodule, a worktree, and non-UTF-8 and escape-laden
   paths and messages.
+- Previews must say what git will do: `TestPreviewsMatchGit` runs the real command in random repositories and
+  compares (`make verify` for 100 of them). Change `internal/plan` only with it passing.
+- git 2.23 is the minimum (`git.MinVersion`); newer features need a fallback, and `make test-git-versions` runs the
+  tests against git 2.39 and 2.24 in containers (it caught `rev-list --stdin` refusing `--not --all` before 2.42).
+  Tests must not use features newer than the minimum either (`git init -b` is 2.28).
 - Every view must fill every size in every theme (`frametest`), and mono must stay readable.
 - tuikit is private: the Makefile sets GOPRIVATE.

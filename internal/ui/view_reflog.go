@@ -45,7 +45,7 @@ func (m Model) reflogTable(w, h int) string {
 	cols := []widget.Column{
 		{ID: rcSel, Title: "", Width: 6, Prio: 3},
 		{ID: rcLost, Width: 1},
-		{ID: rcID, Title: "ID", Width: 7, Prio: 4},
+		{ID: rcID, Title: "ID", Width: idw(), Prio: 4},
 		{ID: rcAction, Title: "ACTION", Width: 11},
 		{ID: rcMessage, Title: "MESSAGE", Width: 12, Flex: true},
 		{ID: rcWhen, Title: "WHEN", Width: 4, Right: true, Prio: 1},

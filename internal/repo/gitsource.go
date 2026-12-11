@@ -24,10 +24,24 @@ type Git struct {
 	oldAB bool // this git lacks %(ahead-behind:…)
 }
 
+// OldGitError says the installed git is too old for grove.
+type OldGitError struct{ Have, Need [3]int }
+
+func (e *OldGitError) Error() string {
+	return fmt.Sprintf("git %d.%d.%d is too old: grove needs %d.%d or newer", e.Have[0], e.Have[1], e.Have[2], e.Need[0], e.Need[1])
+}
+
 // Open finds the repository containing dir.
 func Open(dir string) (*Git, Info, error) {
 	ctx := context.Background()
 	r := git.Runner{Dir: dir}
+	if line, err := r.Line(ctx, "version"); err != nil {
+		if errors.Is(err, git.ErrNotFound) {
+			return nil, Info{}, err
+		}
+	} else if v, ok := git.ParseVersion(line); ok && git.Older(v, git.MinVersion) {
+		return nil, Info{}, &OldGitError{Have: v, Need: git.MinVersion}
+	}
 	out, err := r.Run(ctx, nil, "rev-parse", "--show-toplevel", "--absolute-git-dir")
 	if err != nil {
 		if errors.Is(err, git.ErrNotFound) {
@@ -56,6 +70,12 @@ func (g *Git) Info(ctx context.Context) (Info, error) {
 	info.State = g.state()
 	if s, _ := g.r.Line(ctx, "rev-parse", "--is-shallow-repository"); s == "true" {
 		info.Shallow = true
+	}
+	info.Abbrev = 7
+	if info.Head != "" {
+		if s, err := g.Abbrev(ctx, info.Head); err == nil {
+			info.Abbrev = len(s)
+		}
 	}
 	return info, nil
 }
@@ -141,7 +161,38 @@ func (g *Git) Refs(ctx context.Context) ([]git.Ref, error) {
 	if err != nil {
 		return nil, err
 	}
-	return git.ParseRefs(out), nil
+	refs := git.ParseRefs(out)
+	if g.oldAB {
+		g.countAB(ctx, refs)
+	}
+	return refs, nil
+}
+
+// abMax is how many branches countAB compares with HEAD one at a time.
+const abMax = 100
+
+// countAB fills in ahead and behind for git before 2.41, which lacks
+// %(ahead-behind): one rev-list per branch, so only for the first abMax
+// branches (tags would be too many).
+func (g *Git) countAB(ctx context.Context, refs []git.Ref) {
+	n := 0
+	for i := range refs {
+		r := &refs[i]
+		if (r.Kind != git.Branch && r.Kind != git.Remote) || n >= abMax {
+			continue
+		}
+		n++
+		line, err := g.r.Line(ctx, "rev-list", "--left-right", "--count", r.Commit+"...HEAD", "--")
+		if err != nil {
+			return // no HEAD yet
+		}
+		a, b, ok := strings.Cut(line, "\t")
+		ah, err1 := strconv.Atoi(a)
+		bh, err2 := strconv.Atoi(b)
+		if ok && err1 == nil && err2 == nil {
+			r.Ahead, r.Behind, r.HasAB = ah, bh, true
+		}
+	}
 }
 
 // Reflog implements Source.
@@ -175,7 +226,13 @@ func (g *Git) Unreachable(ctx context.Context, ids []string) (map[string]bool, e
 	if len(want) == 0 {
 		return map[string]bool{}, nil
 	}
-	in.WriteString("--not\n--all\n")
+	tips, err := g.tips(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tips {
+		in.WriteString("^" + t + "\n")
+	}
 	out, err := g.r.Run(ctx, []byte(in.String()), "rev-list", "--ignore-missing", "--stdin")
 	if err != nil {
 		return nil, err
@@ -189,17 +246,39 @@ func (g *Git) Unreachable(ctx context.Context, ids []string) (map[string]bool, e
 	return lost, nil
 }
 
+// tips are the objects every ref and HEAD point at: what --all means.
+// They are given to rev-list --stdin as ^<id> lines, because git before
+// 2.42 refuses options such as --all and --not in its standard input.
+func (g *Git) tips(ctx context.Context) ([]string, error) {
+	out, err := g.r.Run(ctx, nil, "for-each-ref", "--format=%(objectname)")
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var tips []string
+	add := func(id string) {
+		if git.IsID(id) && !seen[id] {
+			seen[id] = true
+			tips = append(tips, id)
+		}
+	}
+	for _, id := range strings.Fields(string(out)) {
+		add(id)
+	}
+	if head, err := g.r.Line(ctx, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
+		add(head)
+	}
+	return tips, nil
+}
+
 // RevList implements Source.
 func (g *Git) RevList(ctx context.Context, q Query) ([]git.Commit, error) {
 	var in strings.Builder
 	for _, id := range q.Include {
 		in.WriteString(id + "\n")
 	}
-	if len(q.Exclude) > 0 {
-		in.WriteString("--not\n")
-		for _, id := range q.Exclude {
-			in.WriteString(id + "\n")
-		}
+	for _, id := range q.Exclude {
+		in.WriteString("^" + id + "\n")
 	}
 	args := []string{"log", "-z", "--format=" + git.LogFormat, "--topo-order", "--ignore-missing", "--stdin"}
 	if q.Max > 0 {
@@ -255,6 +334,35 @@ func (g *Git) RebasePicks(ctx context.Context, upstream, head string) ([]git.Com
 	}
 	cs, err := git.ParseLog(out)
 	return cs, false, err
+}
+
+// Pick implements Source with `git merge-tree --merge-base=<commit>^`
+// (git 2.40), the three-way merge cherry-pick does, computed in the object
+// store alone. It writes the result's tree objects, which gc removes.
+func (g *Git) Pick(ctx context.Context, onto, commit string) (Pick, error) {
+	out, err := g.r.Run(ctx, nil, "merge-tree", "--write-tree", "-z", "--name-only", "--no-messages",
+		"--merge-base="+commit+"^", onto, commit)
+	if err != nil && exitCode(err) != 1 { // 1 means conflicts
+		return Pick{}, err
+	}
+	tree, conflicts := git.ParseMergeTree(out)
+	if tree == "" {
+		return Pick{}, fmt.Errorf("git merge-tree printed no tree")
+	}
+	if len(conflicts) > 0 {
+		return Pick{Conflicts: conflicts}, nil
+	}
+	ontoTree, err := g.r.Line(ctx, "rev-parse", onto+"^{tree}")
+	return Pick{Empty: tree == ontoTree}, err
+}
+
+// Abbrev implements Source.
+func (g *Git) Abbrev(ctx context.Context, id string) (string, error) {
+	s, err := g.r.Line(ctx, "rev-parse", "--short", id+"^{object}")
+	if err != nil || len(s) < 4 {
+		return "", fmt.Errorf("cannot abbreviate %s: %v", id, err)
+	}
+	return s, nil
 }
 
 // Object implements Source.
@@ -322,11 +430,11 @@ func (g *Git) Diff(ctx context.Context, f git.FileStatus, staged bool) (git.File
 		if staged {
 			return git.FileDiff{}, nil
 		}
-		out, err := g.r.Run(ctx, nil, append(diffArgs, "--no-index", "--", os.DevNull, f.Path)...)
+		out, cut, err := g.r.RunLimit(ctx, DiffMax, append(diffArgs, "--no-index", "--", os.DevNull, f.Path)...)
 		if exitCode(err) == 1 { // --no-index exits 1 when the files differ
 			err = nil
 		}
-		return git.ParseDiff(out), err
+		return parseDiff(out, cut), err
 	}
 	args := append([]string(nil), diffArgs...)
 	if staged {
@@ -336,8 +444,17 @@ func (g *Git) Diff(ctx context.Context, f git.FileStatus, staged bool) (git.File
 	if staged && f.OldPath != "" {
 		args = append(args, f.OldPath)
 	}
-	out, err := g.r.Run(ctx, nil, args...)
-	return git.ParseDiff(out), err
+	out, cut, err := g.r.RunLimit(ctx, DiffMax, args...)
+	return parseDiff(out, cut), err
+}
+
+// DiffMax is the most of one file's diff grove reads.
+const DiffMax = 1 << 20
+
+func parseDiff(out []byte, cut bool) git.FileDiff {
+	d := git.ParseDiff(out)
+	d.Truncated = cut
+	return d
 }
 
 func exitCode(err error) int {

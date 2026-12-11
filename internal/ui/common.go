@@ -111,10 +111,13 @@ func kv(k string, v string, kw int) string {
 	return style.S.Muted.Render(layout.Fit(k, kw)) + v
 }
 
+// idw is how wide an abbreviated id is in this repository.
+func idw() int { return len(git.Short(strings.Repeat("0", 64))) }
+
 // short is an abbreviated id, subtle.
 func short(id string) string {
 	if strings.Trim(id, "0") == "" {
-		return style.S.Faint.Render("∅      ")
+		return style.S.Faint.Render(layout.Fit("∅", idw()))
 	}
 	return style.S.Subtle.Render(git.Short(id))
 }

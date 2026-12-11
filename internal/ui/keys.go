@@ -212,7 +212,8 @@ func (m Model) listKey(k string) (tea.Model, tea.Cmd) {
 		if d, ok := move(k, m.listRows(), m.listLen()); ok {
 			p.cur.Move(d, m.listLen(), m.listRows())
 			p.scroll, m.hunk = 0, 0
-			return m, m.ensure()
+			m.moves++
+			return m, m.settled()
 		}
 	}
 	switch k {
@@ -353,6 +354,10 @@ func (m Model) stageKey(k string, h *hunkRef) (tea.Model, tea.Cmd) {
 			fd, note = d.staged, "unstaged a hunk of "+f.Path
 		}
 		patch := fd.Patch(h.i)
+		if patch == "" {
+			m.setNote("this hunk was cut short: stage the whole file, or use git add -p", true)
+			return m, nil
+		}
 		return m, m.act(note, func(c context.Context) error { return src.ApplyCached(c, patch, h.staged) })
 	}
 	if stage {
@@ -451,7 +456,8 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			p.cur.Scroll(m.listLen(), m.listRows())
 			p.scroll, m.hunk = 0, 0
 		}
-		return m, m.ensure()
+		m.moves++
+		return m, m.settled()
 	}
 	return m, nil
 }

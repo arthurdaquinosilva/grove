@@ -145,6 +145,10 @@ func (m Model) changesTable(w, h int) string {
 	return t.Render("Changes", "", w, h, !m.panes[tabChanges].focus)
 }
 
+// diffLinesMax is the most lines the Changes detail lays out: past it,
+// git diff is the better tool.
+const diffLinesMax = 4000
+
 // hunkRef is one hunk the Changes detail shows: in the staged diff or the
 // unstaged one.
 type hunkRef struct {
@@ -191,14 +195,14 @@ func (m Model) fileLines(w int) ([]string, []int) {
 	out = append(out, heading("Three versions of this file"))
 	const kw = 11
 	ver := func(name, id, mode, note string) {
-		v := style.S.Faint.Render("none   ")
+		v := style.S.Faint.Render(layout.Fit("none", idw()))
 		if id != "" && strings.Trim(id, "0") != "" {
 			v = style.S.Subtle.Render(git.Short(id))
 		}
 		if mode != "" && strings.Trim(mode, "0") != "" {
 			v += style.S.Muted.Render("  " + mode)
 		}
-		out = append(out, kv(name, v+style.S.Muted.Render(format.Truncate(note, max(0, w-kw-17))), kw))
+		out = append(out, kv(name, v+style.S.Muted.Render(format.Truncate(note, max(0, w-kw-idw()-10))), kw))
 	}
 	switch f.Kind {
 	case git.Untracked:
@@ -259,7 +263,14 @@ func (m Model) fileLines(w int) ([]string, []int) {
 				out = append(out, style.S.Muted.Render(format.Truncate(repo.Clean(l), w)))
 			}
 		}
+		if fd.Truncated {
+			out = append(out, style.FG(colMod()).Render(cut(fmt.Sprintf("! cut at %s: git diff -- <path> shows it all", format.Bytes(1<<20)), w)))
+		}
 		for i, h := range fd.Hunks {
+			if len(out) > diffLinesMax {
+				out = append(out, style.S.Muted.Render(fmt.Sprintf("… %s more", plural(len(fd.Hunks)-i, "hunk", "hunks"))))
+				break
+			}
 			hdr := format.Truncate(repo.Clean(h.Header), w)
 			sel := m.panes[tabChanges].focus && k < len(refs) && refs[k] == (hunkRef{staged, i}) && k == m.hunk
 			if k < len(refs) && refs[k] == (hunkRef{staged, i}) {

@@ -49,7 +49,7 @@ func (m Model) graphTable(w, h int) string {
 		{ID: gcMessage, Title: "MESSAGE", Width: 20, Flex: true},
 		{ID: gcAuthor, Title: "AUTHOR", Width: 14, Prio: 2},
 		{ID: gcWhen, Title: "WHEN", Width: 4, Right: true, Prio: 1},
-		{ID: gcID, Title: "ID", Width: 7, Prio: 3},
+		{ID: gcID, Title: "ID", Width: idw(), Prio: 3},
 	}
 	cell := func(i int, c widget.Column, sel bool) string {
 		cm := m.commits[i]
@@ -136,13 +136,13 @@ func (m Model) commitLines(id string, w int) []string {
 		v = repo.Clean(v)
 		switch k {
 		case "tree":
-			out = append(out, kv(k, style.S.Subtle.Render(git.Short(v))+style.S.Muted.Render("  the project's top directory"), kw))
+			out = append(out, cut(kv(k, style.S.Subtle.Render(git.Short(v))+style.S.Muted.Render("  the project's top directory"), kw), w))
 		case "parent":
 			note := ""
 			if pi, ok := m.index[v]; ok {
 				note = "  " + repo.Clean(m.commits[pi].Subject)
 			}
-			out = append(out, kv(k, style.S.Subtle.Render(git.Short(v))+style.S.Muted.Render(format.Truncate(note, max(0, w-kw-7))), kw))
+			out = append(out, kv(k, style.S.Subtle.Render(git.Short(v))+style.S.Muted.Render(format.Truncate(note, max(0, w-kw-idw()))), kw))
 		case "author", "committer":
 			out = append(out, kv(k, style.S.Subtle.Render(format.Truncate(identity(v), w-kw)), kw))
 		case "gpgsig", "mergetag", "encoding":
@@ -190,7 +190,7 @@ func (m Model) commitLines(id string, w int) []string {
 				name += "/"
 			}
 			line := style.S.Muted.Render(layout.Fit(e.Type, 6)) + short(e.ID) + "  " +
-				style.S.Text.Render(layout.Fit(name, max(4, w-6-7-2-10))) + style.S.Muted.Render(layout.FitLeft(size, 10))
+				style.S.Text.Render(layout.Fit(name, max(4, w-6-idw()-2-10))) + style.S.Muted.Render(layout.FitLeft(size, 10))
 			out = append(out, line)
 		}
 	}
@@ -213,7 +213,7 @@ func (m Model) commitLines(id string, w int) []string {
 			path = repo.Clean(ch.OldPath) + " → " + path
 		}
 		ids := short(ch.OldID) + style.S.Faint.Render(" → ") + short(ch.NewID)
-		out = append(out, layout.Fit(changeWord(ch.Status, false), 10)+ids+"  "+style.S.Text.Render(format.Truncate(path, max(4, w-10-17-2))))
+		out = append(out, layout.Fit(changeWord(ch.Status, false), 10)+ids+"  "+style.S.Text.Render(format.Truncate(path, max(4, w-10-2*idw()-3-2))))
 	}
 	if len(d.changes) > 0 {
 		out = append(out, "")

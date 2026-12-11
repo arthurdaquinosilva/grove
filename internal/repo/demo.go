@@ -297,7 +297,7 @@ func (d *Demo) Info(context.Context) (Info, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return Info{Root: "/home/ana/src/lantern", GitDir: "/home/ana/src/lantern/.git", Name: "lantern",
-		Branch: d.head, Head: d.refs["refs/heads/"+d.head]}, nil
+		Branch: d.head, Head: d.refs["refs/heads/"+d.head], Abbrev: 7}, nil
 }
 
 // Stamp implements Source: it changes when the demo's index does.
@@ -447,6 +447,22 @@ func (d *Demo) RebasePicks(ctx context.Context, upstream, head string) ([]git.Co
 		}
 	}
 	return out, true, nil
+}
+
+// Pick implements Source: the demo's commits each change their own files,
+// so a pick is empty only when onto already contains the commit.
+func (d *Demo) Pick(_ context.Context, onto, commit string) (Pick, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return Pick{Empty: d.reach([]string{onto})[commit]}, nil
+}
+
+// Abbrev implements Source.
+func (d *Demo) Abbrev(_ context.Context, id string) (string, error) {
+	if len(id) < 7 {
+		return id, nil
+	}
+	return id[:7], nil
 }
 
 // Object implements Source.

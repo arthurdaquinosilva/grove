@@ -83,7 +83,7 @@ func (m Model) planGraph(nodes []plan.Node, w int) []string {
 		})
 		id := style.S.Subtle.Render(git.Short(n.ID))
 		if n.New {
-			id = style.FG(colAdd()).Render("new    ")
+			id = style.FG(colAdd()).Render(layout.Fit("new", idw()))
 		}
 		var labels []string
 		if n.Head && m.info.Branch == "" {
