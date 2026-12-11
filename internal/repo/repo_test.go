@@ -1,41 +1,255 @@
 package repo
 
 import (
+	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/arthurdaquinosilva/grove/internal/git"
 )
 
-func run(t *testing.T, dir string, args ...string) {
+func run(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = append(cmd.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-	if out, err := cmd.CombinedOutput(); err != nil {
+	cmd.Env = append(cmd.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t",
+		"GIT_COMMITTER_EMAIL=t@t", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func write(t *testing.T, dir, name, body string) {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func TestOpen(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := Open(dir); err != ErrNotRepo {
+	if _, _, err := Open(dir); err != ErrNotRepo {
 		t.Fatalf("empty dir: got %v, want ErrNotRepo", err)
 	}
 	run(t, dir, "init", "-q", "-b", "trunk")
-	info, err := Open(dir)
+	g, info, err := Open(dir)
 	if err != nil || info.Branch != "trunk" || info.Head != "" {
 		t.Fatalf("before first commit: %+v, %v", info, err)
 	}
+	// An empty repository has no history, refs or reflog, and no error.
+	ctx := context.Background()
+	if cs, err := g.Log(ctx, 10); err != nil || len(cs) != 0 {
+		t.Errorf("empty log: %v %v", cs, err)
+	}
+	if rs, err := g.Refs(ctx); err != nil || len(rs) != 0 {
+		t.Errorf("empty refs: %v %v", rs, err)
+	}
+	if rl, err := g.Reflog(ctx, 10); err != nil || len(rl) != 0 {
+		t.Errorf("empty reflog: %v %v", rl, err)
+	}
+	write(t, dir, "a", "a\n")
+	if st, err := g.Status(ctx); err != nil || len(st.Files) != 1 || st.Files[0].Kind != git.Untracked {
+		t.Errorf("status before first commit: %+v %v", st, err)
+	}
+	if err := g.Stage(ctx, git.FileStatus{Path: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Unstage(ctx, git.FileStatus{Path: "a"}); err != nil {
+		t.Errorf("unstage before the first commit: %v", err)
+	}
 	run(t, dir, "commit", "-q", "--allow-empty", "-m", "first")
-	if info, _ = Open(dir); info.Head == "" {
+	if _, info, _ = Open(dir); !git.IsID(info.Head) {
 		t.Fatalf("after commit: no head in %+v", info)
 	}
 	run(t, dir, "checkout", "-q", "--detach")
-	if info, _ = Open(dir); info.Branch != "" {
+	if _, info, _ = Open(filepath.Join(dir)); info.Branch != "" {
 		t.Fatalf("detached: branch %q", info.Branch)
 	}
 }
 
+// history makes a repository with a merge, a tag, a rename, a branch, a
+// commit lost to reset --hard, and a work tree with every kind of change.
+func history(t *testing.T) (string, *Git) {
+	dir := t.TempDir()
+	run(t, dir, "init", "-q", "-b", "main")
+	write(t, dir, "README.md", "hello\n")
+	write(t, dir, "old name.txt", "x\n")
+	run(t, dir, "add", ".")
+	run(t, dir, "commit", "-q", "-m", "first")
+	run(t, dir, "tag", "-a", "v1", "-m", "v1")
+	run(t, dir, "checkout", "-q", "-b", "side")
+	write(t, dir, "side.txt", "side\n")
+	run(t, dir, "add", ".")
+	run(t, dir, "commit", "-q", "-m", "side work")
+	run(t, dir, "checkout", "-q", "main")
+	run(t, dir, "mv", "old name.txt", "new name.txt")
+	run(t, dir, "commit", "-q", "-m", "rename\x1b[31m in red")
+	run(t, dir, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+	write(t, dir, "lost.txt", "lost\n")
+	run(t, dir, "add", ".")
+	run(t, dir, "commit", "-q", "-m", "doomed")
+	run(t, dir, "reset", "-q", "--hard", "HEAD~1")
+	// Work tree: staged, unstaged, untracked, a hostile path.
+	write(t, dir, "README.md", "hello\nworld\n")
+	run(t, dir, "add", "README.md")
+	write(t, dir, "README.md", "hello\nworld\nagain\n")
+	write(t, dir, "new\tfile ✓.txt", "n\n")
+	g, _, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir, g
+}
+
+func TestGitSource(t *testing.T) {
+	dir, g := history(t)
+	ctx := context.Background()
+	cs, err := g.Log(ctx, 100)
+	if err != nil || len(cs) != 4 {
+		t.Fatalf("log: %d commits, %v", len(cs), err)
+	}
+	if len(cs[0].Parents) != 2 || cs[0].Subject != "merge side" {
+		t.Errorf("newest should be the merge: %+v", cs[0])
+	}
+	refs, err := g.Refs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]git.RefKind{}
+	for _, r := range refs {
+		kinds[r.Short] = r.Kind
+		if r.Short == "v1" && (r.Type != "tag" || r.Commit == r.ID) {
+			t.Errorf("annotated tag not peeled: %+v", r)
+		}
+		if r.Short == "side" && (!r.HasAB || r.Ahead != 0 || r.Behind != 2) {
+			t.Errorf("side vs HEAD: %+v", r)
+		}
+	}
+	if kinds["main"] != git.Branch || kinds["v1"] != git.Tag {
+		t.Errorf("refs: %v", kinds)
+	}
+	rl, err := g.Reflog(ctx, 0)
+	if err != nil || len(rl) < 5 || rl[0].Action != "reset" || rl[1].Subject != "doomed" {
+		t.Fatalf("reflog: %+v %v", rl, err)
+	}
+	lost, err := g.Unreachable(ctx, []string{rl[0].ID, rl[1].ID})
+	if err != nil || !lost[rl[1].ID] || lost[rl[0].ID] {
+		t.Errorf("unreachable: %v %v", lost, err)
+	}
+	// The rename commit: diff-tree sees a rename, with blob ids.
+	ch, err := g.Changes(ctx, cs[1].Parents[0], cs[1].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var renamed bool
+	for _, cs2 := range cs {
+		if strings.HasPrefix(cs2.Subject, "rename") {
+			ch, _ = g.Changes(ctx, cs2.Parents[0], cs2.ID)
+			renamed = len(ch) == 1 && ch[0].Status == 'R' && ch[0].OldPath == "old name.txt" && ch[0].Path == "new name.txt"
+			if !strings.Contains(cs2.Subject, "\x1b") || strings.Contains(Clean(cs2.Subject), "\x1b") {
+				t.Errorf("subject should arrive raw and Clean should strip escapes: %q", cs2.Subject)
+			}
+		}
+	}
+	if !renamed {
+		t.Errorf("rename not seen: %+v", ch)
+	}
+	root := cs[len(cs)-1]
+	if ch, _ := g.Changes(ctx, "", root.ID); len(ch) != 2 || ch[0].Status != 'A' {
+		t.Errorf("root changes: %+v", ch)
+	}
+	obj, err := g.Object(ctx, cs[0].ID)
+	if err != nil || obj.Type != "commit" || !strings.HasPrefix(obj.Body, "tree ") || obj.Size != int64(len(obj.Body)) {
+		t.Errorf("object: %+v %v", obj, err)
+	}
+	tree, err := g.Tree(ctx, strings.Fields(obj.Body)[1])
+	if err != nil || len(tree) != 3 || tree[0].Name != "README.md" || tree[0].Size != 6 {
+		t.Errorf("tree: %+v %v", tree, err)
+	}
+	// Status, diffs, hashing, staging by hunk.
+	st, err := g.Status(ctx)
+	if err != nil || st.Head != "main" || len(st.Files) != 2 {
+		t.Fatalf("status: %+v %v", st, err)
+	}
+	readme, untracked := st.Files[0], st.Files[1]
+	if readme.Staged != 'M' || readme.Unstaged != 'M' || untracked.Path != "new\tfile ✓.txt" {
+		t.Errorf("status files: %+v", st.Files)
+	}
+	staged, _ := g.Diff(ctx, readme, true)
+	unstaged, _ := g.Diff(ctx, readme, false)
+	if len(staged.Hunks) != 1 || staged.Hunks[0].Added() != 1 || len(unstaged.Hunks) != 1 {
+		t.Errorf("diffs: %+v / %+v", staged, unstaged)
+	}
+	if d, err := g.Diff(ctx, untracked, false); err != nil || len(d.Hunks) != 1 || d.Hunks[0].Added() != 1 {
+		t.Errorf("untracked diff: %+v %v", d, err)
+	}
+	work, _ := g.HashWork(ctx, readme.Path)
+	if want := run(t, dir, "hash-object", "README.md"); work != want {
+		t.Errorf("hash: %s, want %s", work, want)
+	}
+	if err := g.ApplyCached(ctx, unstaged.Patch(0), false); err != nil {
+		t.Fatalf("stage hunk: %v", err)
+	}
+	if st, _ = g.Status(ctx); st.Files[0].Unstaged != '.' {
+		t.Errorf("after staging the hunk: %+v", st.Files[0])
+	}
+	staged, _ = g.Diff(ctx, st.Files[0], true)
+	if err := g.ApplyCached(ctx, staged.Patch(0), true); err != nil {
+		t.Fatalf("unstage hunk: %v", err)
+	}
+	if st, _ = g.Status(ctx); st.Files[0].Staged != '.' {
+		t.Errorf("after unstaging the hunk: %+v", st.Files[0])
+	}
+	if err := g.Stage(ctx, untracked); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ = g.Status(ctx); st.Files[1].Staged != 'A' {
+		t.Errorf("after staging the untracked file: %+v", st.Files[1])
+	}
+	if err := g.CreateBranch(ctx, "rescue", rl[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.CreateBranch(ctx, "--bad", rl[1].ID); err == nil {
+		t.Error("a branch name starting with - should be refused")
+	}
+	if lost, _ = g.Unreachable(ctx, []string{rl[1].ID}); lost[rl[1].ID] {
+		t.Error("the rescued commit is still unreachable")
+	}
+	picks, exact, err := g.RebasePicks(ctx, "v1", "main")
+	if err != nil || len(picks) != 2 || !exact {
+		t.Errorf("rebase picks (no merges): %+v %v", picks, err)
+	}
+	if mb, err := g.MergeBase(ctx, "side", "main"); err != nil || !git.IsID(mb) {
+		t.Errorf("merge-base: %q %v", mb, err)
+	}
+}
+
+// Stamp changes when a ref moves, and not otherwise.
+func TestStamp(t *testing.T) {
+	dir, g := history(t)
+	a, b := g.Stamp(), g.Stamp()
+	if a != b {
+		t.Fatal("stamp changed by itself")
+	}
+	run(t, dir, "branch", "another")
+	if g.Stamp() == a {
+		t.Error("stamp did not change after a new branch")
+	}
+}
+
 func TestClean(t *testing.T) {
-	if got := Clean("a\x1b[31mb\x07c\u009bd é"); got != "a[31mbcd é" {
+	if got := Clean("a\x1b[31mb\x07c\u009bd é‮evil​"); got != "a[31mbcd éevil" {
+		t.Errorf("Clean = %q", got)
+	}
+	if got := Clean("bad\xffbyte"); got != "bad�byte" {
 		t.Errorf("Clean = %q", got)
 	}
 }

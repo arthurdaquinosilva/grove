@@ -1,0 +1,161 @@
+package git
+
+import (
+	"strings"
+	"testing"
+)
+
+const (
+	idA = "1111111111111111111111111111111111111111"
+	idB = "2222222222222222222222222222222222222222"
+)
+
+func TestParseLog(t *testing.T) {
+	in := idA + "\x00" + idB + "\x00Ana\x00a@x\x001700000000\x00subject one\x00" +
+		idB + "\x00\x00Ben\x00b@x\x00bad\x00\x00"
+	cs, err := ParseLog([]byte(in))
+	if err != nil || len(cs) != 2 {
+		t.Fatalf("%v %v", cs, err)
+	}
+	if cs[0].Parents[0] != idB || cs[0].Time.Unix() != 1700000000 || cs[1].Parents != nil || !cs[1].Time.IsZero() {
+		t.Errorf("%+v", cs)
+	}
+	if _, err := ParseLog([]byte("nope\x00x")); err == nil {
+		t.Error("garbage should not parse")
+	}
+}
+
+func TestParseRefs(t *testing.T) {
+	in := "refs/heads/main\x00" + idA + "\x00\x00commit\x00origin/main\x00ahead 1, behind 2\x001700000000\x003 4\x00fix it\n" +
+		"refs/tags/v1\x00" + idB + "\x00" + idA + "\x00tag\x00\x00\x001700000000\x000 7\x00release\n" +
+		"garbage line\n"
+	rs := ParseRefs([]byte(in))
+	if len(rs) != 2 {
+		t.Fatalf("%+v", rs)
+	}
+	m := rs[0]
+	if m.Kind != Branch || m.Short != "main" || m.Track != (Track{Ahead: 1, Behind: 2}) || m.Ahead != 3 || m.Behind != 4 || !m.HasAB {
+		t.Errorf("main: %+v", m)
+	}
+	if v := rs[1]; v.Kind != Tag || v.Commit != idA || v.ID != idB {
+		t.Errorf("tag: %+v", v)
+	}
+	if ParseTrack("gone") != (Track{Gone: true}) || ParseTrack("behind 3") != (Track{Behind: 3}) {
+		t.Error("track")
+	}
+}
+
+func TestParseReflog(t *testing.T) {
+	in := idA + "\x00HEAD@{1700000000}\x00checkout: moving from a to b\x00subj\x00" + idB + "\x00HEAD@{1600000000}\x00commit (initial): first\x00first\x00"
+	es, err := ParseReflog([]byte(in))
+	if err != nil || len(es) != 2 {
+		t.Fatal(es, err)
+	}
+	if es[0].Action != "checkout" || es[0].Message != "moving from a to b" || es[1].Index != 1 || es[1].Time.Unix() != 1600000000 {
+		t.Errorf("%+v", es)
+	}
+}
+
+func TestParseStatus(t *testing.T) {
+	z := strings.Repeat("0", 40)
+	in := strings.Join([]string{
+		"# branch.oid " + idA, "# branch.head main", "# branch.upstream origin/main", "# branch.ab +2 -1",
+		"1 MM N... 100644 100644 100644 " + idA + " " + idB + " a file.txt",
+		"2 R. N... 100644 100644 100644 " + idA + " " + idA + " R100 new name", "old name",
+		"u UU N... 100644 100644 100644 100644 " + idA + " " + idB + " " + z + " conflict.go",
+		"? untracked dir/x",
+		"! ignored",
+	}, "\x00") + "\x00"
+	st := ParseStatus([]byte(in))
+	if st.OID != idA || st.Head != "main" || st.Ahead != 2 || st.Behind != 1 || len(st.Files) != 5 {
+		t.Fatalf("%+v", st)
+	}
+	f := st.Files
+	if f[0].Path != "a file.txt" || !f[0].HasStaged() || !f[0].HasUnstaged() || f[0].IDIndex != idB {
+		t.Errorf("tracked: %+v", f[0])
+	}
+	if f[1].Path != "new name" || f[1].OldPath != "old name" || f[1].HasUnstaged() {
+		t.Errorf("renamed: %+v", f[1])
+	}
+	if !f[2].Conflicted() || f[3].Path != "untracked dir/x" || f[4].Kind != Ignored {
+		t.Errorf("others: %+v", f[2:])
+	}
+}
+
+func TestParseDiffTree(t *testing.T) {
+	z := strings.Repeat("0", 40)
+	in := ":000000 100644 " + z + " " + idA + " A\x00new\x00:100644 100644 " + idA + " " + idB + " R087\x00old\x00renamed\x00"
+	cs := ParseDiffTree([]byte(in))
+	if len(cs) != 2 || cs[0].Status != 'A' || cs[1].Score != 87 || cs[1].OldPath != "old" || cs[1].Path != "renamed" {
+		t.Errorf("%+v", cs)
+	}
+}
+
+func TestParseLsTree(t *testing.T) {
+	in := "100644 blob " + idA + "     123\tREADME.md\x00040000 tree " + idB + "       -\tinternal\x00"
+	es := ParseLsTree([]byte(in))
+	if len(es) != 2 || es[0].Size != 123 || es[1].Size != -1 || es[1].Type != "tree" {
+		t.Errorf("%+v", es)
+	}
+}
+
+const sampleDiff = `diff --git a/f b/f
+index 1..2 100644
+--- a/f
++++ b/f
+@@ -1,3 +1,4 @@ func x
+ a
+-b
++B
++c
+
+@@ -10 +11,0 @@
+-gone
+\ No newline at end of file
+`
+
+func TestParseDiff(t *testing.T) {
+	d := ParseDiff([]byte(sampleDiff))
+	if len(d.Header) != 4 || len(d.Hunks) != 2 {
+		t.Fatalf("%+v", d)
+	}
+	h := d.Hunks[0]
+	if h.OldStart != 1 || h.OldLines != 3 || h.NewLines != 4 || h.Added() != 2 || h.Removed() != 1 || len(h.Lines) != 5 {
+		t.Errorf("hunk 0: %+v", h)
+	}
+	if h := d.Hunks[1]; h.OldLines != 1 || h.NewLines != 0 || len(h.Lines) != 2 {
+		t.Errorf("hunk 1: %+v", h)
+	}
+	if p := d.Patch(1); !strings.HasPrefix(p, "diff --git") || strings.Contains(p, "+B") || !strings.HasSuffix(p, "of file\n") {
+		t.Errorf("patch:\n%s", p)
+	}
+	if d.Patch(5) != "" {
+		t.Error("patch out of range")
+	}
+	if b := ParseDiff([]byte("diff --git a/x b/x\nBinary files a/x and b/x differ\n")); !b.Binary {
+		t.Error("binary")
+	}
+}
+
+// The parsers read whatever git prints, and repositories are hostile: no
+// input may make them panic.
+func FuzzParsers(f *testing.F) {
+	f.Add([]byte(sampleDiff))
+	f.Add([]byte("1 MM N... 100644 100644 100644 a b c\x002 R. x\x00"))
+	f.Add([]byte(":100644 100644 a b R1\x00x\x00"))
+	f.Add([]byte("refs/heads/x\x00" + idA + "\x00\x00commit\x00\x00ahead -1\x00\x00-1 2\x00s"))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		ParseLog(b)
+		ParseRefs(b)
+		ParseReflog(b)
+		ParseStatus(b)
+		ParseDiffTree(b)
+		ParseLsTree(b)
+		ParseBatchCheck(string(b))
+		d := ParseDiff(b)
+		for i := range d.Hunks {
+			d.Patch(i)
+		}
+		ParseTrack(string(b))
+	})
+}

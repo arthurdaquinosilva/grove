@@ -22,6 +22,7 @@ var version = "dev"
 func main() {
 	theme := flag.String("theme", "", "colour `theme`: "+strings.Join(style.Names(), ", ")+" (default dark; mono under NO_COLOR)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	demo := flag.Bool("demo", false, "open a made-up repository instead of a real one")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "usage: grove [flags] [path]\n\nflags:\n")
 		flag.PrintDefaults()
@@ -39,12 +40,20 @@ func main() {
 	if flag.NArg() > 0 {
 		dir = flag.Arg(0)
 	}
-	info, err := repo.Open(dir)
-	if err != nil && !errors.Is(err, repo.ErrNotRepo) {
-		fmt.Fprintln(os.Stderr, "grove:", err)
-		os.Exit(1)
+	opts := ui.Options{Version: version}
+	switch {
+	case *demo:
+		opts.Source = repo.NewDemo()
+	default:
+		src, _, err := repo.Open(dir)
+		switch {
+		case err == nil:
+			opts.Source = src
+		case !errors.Is(err, repo.ErrNotRepo):
+			fmt.Fprintln(os.Stderr, "grove:", err)
+			os.Exit(1)
+		}
 	}
-	opts := ui.Options{Version: version, Repo: info, InRepo: err == nil}
 	if _, err := tea.NewProgram(ui.New(opts), tea.WithAltScreen(), tea.WithMouseCellMotion()).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "grove:", err)
 		os.Exit(1)

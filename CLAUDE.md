@@ -32,8 +32,25 @@ What grove should do, as agreed when it was planned (2026-12-11). Like pulse, it
 - harbor grew `doctor`, `record`, a man page, CI with a read-only tuikit deploy key, and release targets; copy those
   patterns when grove needs them.
 
+## Layout
+
+- `internal/git`: runs git (`Runner`: no index lock, no lazy fetch, no colour) and parses its machine formats. Every
+  parser is fuzzed (`make fuzz`) and must never panic.
+- `internal/repo`: `Source`, what grove reads, with `Git` (the git command) and `Demo` (the made-up "lantern"
+  repository behind tests, screenshots and `--demo`; keep it realistic: tests and docs/*.svg depend on it).
+  `Clean` makes repository text safe to draw.
+- `internal/graph`: lays out lanes, one row per commit; pure, fuzzed.
+- `internal/plan`: "What will this do?": the before and after graphs and the commits a rebase, reset,
+  cherry-pick or force-push would create or leave unreachable. It asks the Source and changes nothing.
+- `internal/ui`: views. `theme.go` says what each colour means; keep it true.
+
 ## Working here
 
-- `make check` before committing; `make frames` to look at every view as text.
+- `make check` before committing; `make frames` to look at every view as text; `make screenshots` after visual
+  changes, and look at them.
+- `make live-frames REPO=path` renders every screen from a real repository. Tried so far: grove's siblings, a
+  776-commit history, git.git as a blobless partial clone (86k commits, 1000 refs: loads in under a second), an
+  empty repository, detached HEAD, a mid-merge conflict, a submodule, a worktree, and non-UTF-8 and escape-laden
+  paths and messages.
 - Every view must fill every size in every theme (`frametest`), and mono must stay readable.
 - tuikit is private: the Makefile sets GOPRIVATE.

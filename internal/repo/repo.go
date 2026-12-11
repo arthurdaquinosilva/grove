@@ -1,54 +1,116 @@
-// Package repo finds the repository grove is looking at. It asks the git
-// command, so grove sees exactly what git sees.
+// Package repo is where grove's data comes from: Source reads a
+// repository, either a real one through the git command (Git) or the
+// made-up Demo behind tests, screenshots and --demo. Reading git is kept
+// apart from deciding what to show, which lives in the ui and plan
+// packages.
 package repo
 
 import (
-	"bytes"
+	"context"
 	"errors"
-	"os/exec"
-	"path/filepath"
 	"strings"
+	"unicode"
+
+	"github.com/arthurdaquinosilva/grove/internal/git"
 )
 
 // Info names a repository and where HEAD points.
 type Info struct {
-	Root   string // the work tree's top directory
-	Name   string // its base name, safe to draw
-	Branch string // the current branch, or "" when HEAD is detached
-	Head   string // HEAD's abbreviated commit id, or "" before the first commit
+	Root    string // the work tree's top directory
+	GitDir  string // its .git directory
+	Name    string // the root's base name, safe to draw
+	Branch  string // the current branch, or "" when HEAD is detached
+	Head    string // HEAD's full commit id, or "" before the first commit
+	State   string // an operation in progress: "rebasing", "merging"…, or ""
+	Shallow bool   // history was cut by a shallow clone
 }
 
 // ErrNotRepo means dir is not inside a git work tree.
 var ErrNotRepo = errors.New("not a git repository")
 
-// Open describes the repository containing dir.
-func Open(dir string) (Info, error) {
-	root, err := git(dir, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return Info{}, ErrNotRepo
-	}
-	info := Info{Root: root, Name: Clean(filepath.Base(root))}
-	info.Branch, _ = git(dir, "symbolic-ref", "--quiet", "--short", "HEAD")
-	info.Head, _ = git(dir, "rev-parse", "--short", "HEAD")
-	return info, nil
+// Query selects commits for RevList: those reachable from Include but not
+// from Exclude, newest first in topological order.
+type Query struct {
+	Include, Exclude []string
+	Max              int // 0 for no limit
 }
 
-func git(dir string, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	err := cmd.Run()
-	return strings.TrimSpace(out.String()), err
+// Source reads a repository. Every method may be called from any
+// goroutine. Ids are full object ids; paths are relative to the root.
+type Source interface {
+	Info(ctx context.Context) (Info, error)
+	// Stamp changes whenever refs, HEAD, the reflog or the index may have
+	// changed: cheap to call often.
+	Stamp() string
+
+	// Log lists up to max commits reachable from any ref or HEAD, children
+	// before parents.
+	Log(ctx context.Context, max int) ([]git.Commit, error)
+	Refs(ctx context.Context) ([]git.Ref, error)
+	Reflog(ctx context.Context, max int) ([]git.ReflogEntry, error)
+	// Unreachable returns which of ids no ref or HEAD reaches: those only
+	// the reflog keeps.
+	Unreachable(ctx context.Context, ids []string) (map[string]bool, error)
+	RevList(ctx context.Context, q Query) ([]git.Commit, error)
+	MergeBase(ctx context.Context, a, b string) (string, error)
+	// RebasePicks lists, oldest first, the commits `git rebase upstream`
+	// would replay from head: those not in upstream, without merges and
+	// without changes upstream already has. exact is false when it could
+	// not compare changes (too long a history, or missing blobs) and may
+	// list some git would skip.
+	RebasePicks(ctx context.Context, upstream, head string) (picks []git.Commit, exact bool, err error)
+
+	Object(ctx context.Context, id string) (git.Object, error)
+	Tree(ctx context.Context, id string) ([]git.TreeEntry, error)
+	// Changes lists the files that differ between two commits; from "" is
+	// the empty tree, for a root commit.
+	Changes(ctx context.Context, from, to string) ([]git.Change, error)
+
+	Status(ctx context.Context) (git.Status, error)
+	// Diff is a path's staged (HEAD to index) or unstaged (index to work
+	// tree) diff; for an untracked path, the whole file as added.
+	Diff(ctx context.Context, f git.FileStatus, staged bool) (git.FileDiff, error)
+	// HashWork is the blob id the work tree's version of path would get if
+	// it were added, or "" when there is none.
+	HashWork(ctx context.Context, path string) (string, error)
+	Stage(ctx context.Context, f git.FileStatus) error
+	Unstage(ctx context.Context, f git.FileStatus) error
+	// ApplyCached applies a patch to the index alone; reverse undoes it.
+	ApplyCached(ctx context.Context, patch string, reverse bool) error
+	// CreateBranch makes a new branch at id.
+	CreateBranch(ctx context.Context, name, id string) error
 }
 
-// Clean removes control characters, so text from a repository (paths,
-// commit messages, author names) cannot move the cursor or recolour the
-// screen when drawn.
+// Clean makes text from a repository (paths, commit messages, author
+// names) safe to draw: it drops control characters, so the text cannot
+// move the cursor or recolour the screen, and the invisible characters
+// that reorder or hide text (bidirectional overrides, zero-width
+// characters). Bytes that are not UTF-8 become U+FFFD.
 func Clean(s string) string {
+	clean := true
+	for _, r := range s {
+		if drop(r) || r == unicode.ReplacementChar {
+			clean = false
+			break
+		}
+	}
+	if clean {
+		return s
+	}
 	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+		if drop(r) {
 			return -1
 		}
 		return r
 	}, s)
+}
+
+func drop(r rune) bool {
+	switch {
+	case r < 0x20, r == 0x7f, r >= 0x80 && r < 0xa0:
+		return true
+	case r >= 0x200b && r <= 0x200f, r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069, r == 0xfeff, r == 0x061c:
+		return true
+	}
+	return false
 }

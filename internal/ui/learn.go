@@ -10,6 +10,15 @@ var topics = []learn.Topic{
 		Source: ".git/objects · git cat-file -p <id>",
 		Body: []string{
 			"Everything git keeps is an object named by the hash of its contents: a blob is a file's bytes, a tree is a directory listing (names pointing at blobs and other trees), a commit points at one tree plus its parent commits, author and message, and a tag names a commit. Change one byte of a file and its blob gets a new name, so every tree above it and the commit do too. That is why a commit id pins down the entire project, history included.",
+			"The Graph view's side panel shows a commit exactly as git stores it: select one and read its tree, parents, author and committer lines. Nothing else is in it: the diff you see in git show is computed on the fly by comparing its tree with its parent's.",
+		},
+	},
+	{
+		Title:  "Why a rebased commit gets a new id",
+		Source: "git cat-file -p HEAD · the parent line",
+		Body: []string{
+			"A commit's id is the SHA-1 (or SHA-256) of its text, and that text names its parent. Replaying a commit onto a different base changes the parent line, so the hash changes, even when the files and message are identical. The old commit is not edited, because objects never are: a new one is written, the branch is moved to it, and the old one is left behind.",
+			"That is what the \"What will this do?\" preview shows as + (new) and × (no longer reachable).",
 		},
 	},
 	{
@@ -17,6 +26,66 @@ var topics = []learn.Topic{
 		Source: ".git/HEAD · .git/refs/heads/ · .git/packed-refs",
 		Body: []string{
 			"A branch is a 41-byte file containing one commit id; committing rewrites it to point at the new commit. HEAD usually names a branch (\"ref: refs/heads/main\"), and \"detached HEAD\" means it holds a commit id directly. Nothing is copied when you create a branch, which is why branching in git is instant.",
+			"Repositories with many refs pack them into one file, .git/packed-refs, and git reads both. Remote-tracking branches (origin/main) live under refs/remotes and only move when you fetch.",
 		},
 	},
+	{
+		Title:  "Ahead and behind",
+		Source: "git for-each-ref --format=%(ahead-behind:HEAD) · git rev-list --left-right --count A...B",
+		Body: []string{
+			"\"main is 2 ahead, 1 behind origin/main\" counts commits: 2 reachable from main but not from origin/main, and 1 the other way round. git finds them by walking parents from both tips until the walks meet at their merge base.",
+			"The counts compare with your last fetch, not the server: origin/main is a local copy. git fetch updates it; then the numbers are current.",
+		},
+	},
+	{
+		Title:  "The index: what the next commit will be",
+		Source: ".git/index · git ls-files --stage",
+		Body: []string{
+			"Between HEAD (the last commit) and your work tree sits the index, a binary file listing every tracked path with the blob id, mode and timestamps of its staged version. git add writes the file's bytes as a blob and points the index entry at it; git commit turns the index into trees and a commit, without looking at the work tree at all.",
+			"That is why a file can be staged and unstaged at once: the index holds one version and the work tree a newer one. The Changes view shows all three blob ids side by side. Staging a hunk writes a new blob made of the index version plus that one hunk (git apply --cached).",
+		},
+	},
+	{
+		Title:  "Why git status is slow on huge repositories",
+		Source: "git status · core.fsmonitor · core.untrackedCache",
+		Body: []string{
+			"To find changed files git compares each index entry's saved size and modification time with the file's current ones (one lstat per file), and only hashes files whose stat data differs. To find untracked files it must read every directory not ignored. With a million files that is a million system calls on every git status.",
+			"core.fsmonitor lets a file-system watcher tell git what changed since last time, and core.untrackedCache remembers directory listings; together they cut the work to what actually changed. grove asks git status with GIT_OPTIONAL_LOCKS=0, so its background refresh never takes the index lock away from your own commands.",
+		},
+	},
+	{
+		Title:  "The reflog: how lost commits are found",
+		Source: ".git/logs/HEAD · git reflog",
+		Body: []string{
+			"Every time HEAD moves, git appends a line to .git/logs/HEAD: the old id, the new id, who, when and why (\"reset: moving to HEAD~1\"). Branches have their own logs under .git/logs/refs. A commit you reset away or rebased past is still in the object store, and its reflog line still names it.",
+			"grove marks with × the entries no branch or tag reaches any more (git rev-list --stdin --not --all), which are the ones you would lose. Unreachable entries expire after 30 days (gc.reflogExpireUnreachable), and git gc then deletes their objects. Until then, a branch at the commit (b) brings it back for good.",
+		},
+	},
+	{
+		Title:  "How merge-base works",
+		Source: "git merge-base A B",
+		Body: []string{
+			"The merge base of two commits is their best common ancestor: the newest commit both histories contain. git walks parents from both sides at once, in date order, painting commits as reachable from A, from B, or both, and stops when every commit left to visit is painted both.",
+			"Merges diff each side against the merge base, rebase replays the commits after it, and ahead/behind counts are what lies between it and each tip. The previews in grove draw both histories down to it.",
+		},
+	},
+	{
+		Title:  "Packfiles: why .git is smaller than your project",
+		Source: ".git/objects/pack/*.pack · git count-objects -v · git verify-pack -v",
+		Body: []string{
+			"New objects are written loose, one zlib-compressed file each under .git/objects/ab/cdef…. Periodically (git gc, or on push and fetch) git packs them into a packfile: one file holding many objects, most of them stored as a delta against a similar object, often the previous version of the same file. An index (.idx) beside it finds any object by id with a binary search.",
+			"Delta chains are why a history of a thousand small edits takes little more space than the file itself, and why cloning is one stream rather than millions of files.",
+		},
+	},
+	{
+		Title:  "Detached HEAD",
+		Source: ".git/HEAD",
+		Body: []string{
+			"When .git/HEAD holds a commit id instead of \"ref: refs/heads/…\", HEAD is detached: commits you make move HEAD alone, and no branch follows them. As soon as you check out something else, nothing reaches them but the reflog. grove shows a detached HEAD in yellow; git switch -c <name> turns where you are into a branch.",
+		},
+	},
+}
+
+func learnText(w int) string {
+	return learn.Render("What grove shows, and where git keeps it.", topics, w)
 }

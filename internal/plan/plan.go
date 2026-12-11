@@ -1,0 +1,514 @@
+// Package plan works out what a history-rewriting command would do before
+// it runs: the graph before and after, the commits it would create, and
+// the ones no branch would reach any more, which only the reflog keeps.
+//
+// It asks the repository the questions git itself would (which commits a
+// rebase replays, what each ref reaches) and changes nothing.
+package plan
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/arthurdaquinosilva/grove/internal/git"
+	"github.com/arthurdaquinosilva/grove/internal/repo"
+)
+
+// Op is a command that moves a branch.
+type Op int
+
+// The commands plan understands.
+const (
+	Reset      Op = iota // git reset --hard <target>
+	Rebase               // git rebase <target>
+	CherryPick           // git cherry-pick <target>
+	ForcePush            // git push --force-with-lease, to the branch's upstream
+)
+
+func (o Op) String() string {
+	return [...]string{"reset --hard", "rebase", "cherry-pick", "force-push"}[o]
+}
+
+// Target is what the command is given: a ref or a commit.
+type Target struct {
+	Name   string // as typed on the command line: a ref's short name or an abbreviated id
+	Commit string
+}
+
+// Input is the repository's state the plan starts from.
+type Input struct {
+	Head   string // HEAD's commit
+	Branch string // the current branch, "" when detached
+	Refs   []git.Ref
+	Target Target // unused by ForcePush
+	Dirty  int    // tracked files with uncommitted changes
+}
+
+// Node is one commit of a before or after graph.
+type Node struct {
+	git.Commit
+	Labels []string // refs pointing at it, short names
+	Head   bool     // HEAD points at it
+	New    bool     // the command creates it
+	Lost   bool     // no ref reaches it afterwards
+}
+
+// Plan is what a command would do.
+type Plan struct {
+	Op      Op
+	Title   string   // "Rebase main onto origin/main"
+	Command string   // the command line
+	Summary []string // what happens, in sentences
+	Warn    []string // what could go wrong or surprise
+	Before  []Node
+	After   []Node
+	Created int          // new commits
+	Lost    []git.Commit // commits that become unreachable, newest first
+	Noop    bool         // nothing would change
+}
+
+// window is how many commits each graph shows at most.
+const window = 12
+
+// NewID is the made-up id of the n-th commit a plan creates: the real one
+// depends on the time it is made, so it cannot be known in advance.
+func NewID(n int) string { return fmt.Sprintf("new%037d", n) }
+
+// IsNew reports whether id is one NewID made.
+func IsNew(id string) bool { return strings.HasPrefix(id, "new") }
+
+// Make works out what op would do.
+func Make(ctx context.Context, src repo.Source, op Op, in Input) (Plan, error) {
+	if in.Head == "" {
+		return Plan{}, fmt.Errorf("there are no commits yet")
+	}
+	p := Plan{Op: op}
+	var err error
+	switch op {
+	case Reset:
+		err = p.reset(ctx, src, in)
+	case Rebase:
+		err = p.rebase(ctx, src, in)
+	case CherryPick:
+		err = p.cherryPick(ctx, src, in)
+	case ForcePush:
+		err = p.forcePush(ctx, src, in)
+	}
+	return p, err
+}
+
+func (in Input) where() string {
+	if in.Branch == "" {
+		return "HEAD"
+	}
+	return in.Branch
+}
+
+// others are the commits every ref but the excluded ones points at.
+func others(refs []git.Ref, except ...string) []string {
+	var out []string
+	for _, r := range refs {
+		skip := r.Kind == git.Other
+		for _, e := range except {
+			if r.Name == e {
+				skip = true
+			}
+		}
+		if !skip {
+			out = append(out, r.Commit)
+		}
+	}
+	return out
+}
+
+// labels maps commits to the short names of the refs pointing at them.
+func labels(refs []git.Ref) map[string][]string {
+	m := map[string][]string{}
+	for _, r := range refs {
+		if r.Kind != git.Other && !strings.HasSuffix(r.Name, "/HEAD") {
+			m[r.Commit] = append(m[r.Commit], r.Short)
+		}
+	}
+	return m
+}
+
+// graph is the commits reachable from tips down to base, as nodes
+// labelled from refs, at most window of them plus base.
+func graph(ctx context.Context, src repo.Source, tips []string, base string, refs map[string][]string, head string) ([]Node, error) {
+	q := repo.Query{Include: tips, Max: window}
+	if base != "" {
+		q.Exclude = []string{base}
+	}
+	cs, err := src.RevList(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	if base != "" {
+		b, err := src.RevList(ctx, repo.Query{Include: []string{base}, Max: 1})
+		if err != nil {
+			return nil, err
+		}
+		cs = append(cs, b...)
+	}
+	nodes := make([]Node, len(cs))
+	for i, c := range cs {
+		nodes[i] = Node{Commit: c, Labels: append([]string(nil), refs[c.ID]...), Head: c.ID == head}
+	}
+	return nodes, nil
+}
+
+// move relabels nodes: the label leaves wherever it is and goes to id.
+func move(nodes []Node, label, id string, head bool) {
+	for i := range nodes {
+		var keep []string
+		for _, l := range nodes[i].Labels {
+			if l != label {
+				keep = append(keep, l)
+			}
+		}
+		nodes[i].Labels = keep
+		if head {
+			nodes[i].Head = false
+		}
+		if nodes[i].ID == id {
+			if label != "" {
+				nodes[i].Labels = append([]string{label}, nodes[i].Labels...)
+			}
+			nodes[i].Head = nodes[i].Head || head
+		}
+	}
+}
+
+func clone(nodes []Node) []Node {
+	out := make([]Node, len(nodes))
+	for i, n := range nodes {
+		n.Labels = append([]string(nil), n.Labels...)
+		out[i] = n
+	}
+	return out
+}
+
+func markLost(nodes []Node, lost []git.Commit) {
+	set := map[string]bool{}
+	for _, c := range lost {
+		set[c.ID] = true
+	}
+	for i := range nodes {
+		nodes[i].Lost = set[nodes[i].ID]
+	}
+}
+
+func commits(n int) string {
+	if n == 1 {
+		return "1 commit"
+	}
+	return fmt.Sprintf("%d commits", n)
+}
+
+const reflogNote = "Only the reflog still reaches them, for 30 days by default (gc.reflogExpireUnreachable); grove's Reflog view finds them."
+
+func (p *Plan) reset(ctx context.Context, src repo.Source, in Input) error {
+	t := in.Target
+	who := in.where()
+	p.Title = fmt.Sprintf("Reset %s to %s", who, t.Name)
+	p.Command = "git reset --hard " + t.Name
+	if t.Commit == in.Head {
+		p.Noop = true
+		p.Summary = []string{fmt.Sprintf("%s already points at %s: nothing would change.", who, git.Short(t.Commit))}
+	}
+	base, err := src.MergeBase(ctx, in.Head, t.Commit)
+	if err != nil {
+		return err
+	}
+	var except []string
+	if in.Branch != "" {
+		except = []string{"refs/heads/" + in.Branch}
+	}
+	if p.Lost, err = src.RevList(ctx, repo.Query{Include: []string{in.Head}, Exclude: append(others(in.Refs, except...), t.Commit)}); err != nil {
+		return err
+	}
+	refs := labels(in.Refs)
+	if p.Before, err = graph(ctx, src, []string{in.Head, t.Commit}, base, refs, in.Head); err != nil {
+		return err
+	}
+	p.After = clone(p.Before)
+	label := in.Branch
+	move(p.After, label, t.Commit, true)
+	markLost(p.After, p.Lost)
+	if !p.Noop {
+		p.Summary = append(p.Summary, fmt.Sprintf("%s moves from %s to %s, and the index and work tree are made to match it.",
+			who, git.Short(in.Head), git.Short(t.Commit)))
+		switch {
+		case base == in.Head:
+			p.Summary = append(p.Summary, fmt.Sprintf("%s is ahead of %s, so this only moves forward: nothing is lost.", t.Name, who))
+		case len(p.Lost) > 0:
+			p.Summary = append(p.Summary, fmt.Sprintf("%s no branch or tag reaches any more. %s", capital(commits(len(p.Lost))), reflogNote))
+		default:
+			p.Summary = append(p.Summary, "Every commit it leaves behind is still on another branch or tag: nothing is lost.")
+		}
+	}
+	if in.Dirty > 0 {
+		p.Warn = append(p.Warn, fmt.Sprintf("--hard throws away the uncommitted changes in %s. They were never committed, so the reflog cannot bring them back; `git stash` first keeps them.", files(in.Dirty)))
+	}
+	return nil
+}
+
+func (p *Plan) rebase(ctx context.Context, src repo.Source, in Input) error {
+	t := in.Target
+	who := in.where()
+	p.Title = fmt.Sprintf("Rebase %s onto %s", who, t.Name)
+	p.Command = "git rebase " + t.Name
+	base, err := src.MergeBase(ctx, in.Head, t.Commit)
+	if err != nil {
+		return err
+	}
+	refs := labels(in.Refs)
+	if p.Before, err = graph(ctx, src, []string{in.Head, t.Commit}, base, refs, in.Head); err != nil {
+		return err
+	}
+	switch {
+	case base == "":
+		return fmt.Errorf("%s and %s share no history", who, t.Name)
+	case base == t.Commit:
+		p.Noop = true
+		p.After = clone(p.Before)
+		p.Summary = []string{fmt.Sprintf("%s already contains %s: there is nothing to replay, so git says \"Current branch is up to date\".", who, t.Name)}
+		return nil
+	case base == in.Head:
+		p.After = clone(p.Before)
+		move(p.After, in.Branch, t.Commit, true)
+		p.Summary = []string{fmt.Sprintf("%s has nothing %s lacks, so %s simply moves forward to %s (a fast-forward). No commit is copied or lost.",
+			who, t.Name, who, git.Short(t.Commit))}
+		return nil
+	}
+	picks, exact, err := src.RebasePicks(ctx, t.Commit, in.Head)
+	if err != nil {
+		return err
+	}
+	if !exact {
+		p.Warn = append(p.Warn, fmt.Sprintf("grove did not compare these commits' changes with the %s ones (too many to diff quickly, or a partial clone without the files): git may skip some whose change %s already has.", t.Name, t.Name))
+	}
+	var except []string
+	if in.Branch != "" {
+		except = []string{"refs/heads/" + in.Branch}
+	}
+	if p.Lost, err = src.RevList(ctx, repo.Query{Include: []string{in.Head}, Exclude: append(others(in.Refs, except...), t.Commit)}); err != nil {
+		return err
+	}
+	// The copies, newest first, each on the one before, the first on the
+	// target.
+	parent := t.Commit
+	var news []Node
+	for i, c := range picks {
+		n := Node{Commit: c, New: true}
+		n.ID, n.Parents = NewID(i+1), []string{parent}
+		parent = n.ID
+		news = append([]Node{n}, news...)
+	}
+	p.Created = len(news)
+	p.After = append(news, clone(p.Before)...)
+	tip := t.Commit
+	if len(news) > 0 {
+		tip = news[0].ID
+	}
+	move(p.After, in.Branch, tip, true)
+	markLost(p.After, p.Lost)
+	p.Summary = []string{
+		fmt.Sprintf("git replays %s from %s on top of %s, oldest first. Each copy has the same changes and message but a new parent, so a new id: a commit's id is the hash of everything in it, parents included.",
+			commits(len(picks)), who, t.Name),
+		fmt.Sprintf("%s then points at the last copy. The originals stay in the object store, but %s. %s", who, unreached(len(p.Lost)), reflogNote),
+	}
+	picked := map[string]bool{}
+	for _, c := range picks {
+		picked[c.ID] = true
+	}
+	skipped := 0
+	for _, c := range p.Lost {
+		if !picked[c.ID] {
+			skipped++
+		}
+	}
+	if skipped > 0 {
+		verb := "are"
+		if skipped == 1 {
+			verb = "is"
+		}
+		p.Summary = append(p.Summary, fmt.Sprintf("%s %s not replayed: merge commits are dropped, and so are commits whose change %s already has (git compares patch-ids).",
+			capital(commits(skipped)), verb, t.Name))
+	}
+	if in.Dirty > 0 {
+		p.Warn = append(p.Warn, fmt.Sprintf("git refuses to start a rebase with uncommitted changes in %s: commit or stash them first (or set rebase.autoStash).", files(in.Dirty)))
+	}
+	if pushed := upstreamHas(in, p.Lost); pushed != "" {
+		p.Warn = append(p.Warn, fmt.Sprintf("%s already has some of these commits: after the rebase, pushing needs --force-with-lease, which rewrites the remote's history for everyone.", pushed))
+	}
+	return nil
+}
+
+// upstreamHas names the current branch's upstream if it reaches any of
+// cs: those commits were pushed.
+func upstreamHas(in Input, cs []git.Commit) string {
+	for _, r := range in.Refs {
+		if r.Kind == git.Branch && r.Short == in.Branch && r.Upstream != "" {
+			for _, u := range in.Refs {
+				if u.Kind == git.Remote && u.Short == r.Upstream {
+					if u.Commit != r.Commit {
+						for _, c := range cs {
+							if c.ID == u.Commit {
+								return r.Upstream
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func unreached(n int) string {
+	if n == 1 {
+		return "no branch reaches the original any more"
+	}
+	return fmt.Sprintf("no branch reaches those %d any more", n)
+}
+
+func (p *Plan) cherryPick(ctx context.Context, src repo.Source, in Input) error {
+	t := in.Target
+	who := in.where()
+	p.Title = fmt.Sprintf("Cherry-pick %s onto %s", t.Name, who)
+	p.Command = "git cherry-pick " + t.Name
+	base, err := src.MergeBase(ctx, in.Head, t.Commit)
+	if err != nil {
+		return err
+	}
+	refs := labels(in.Refs)
+	if p.Before, err = graph(ctx, src, []string{in.Head, t.Commit}, base, refs, in.Head); err != nil {
+		return err
+	}
+	if base == t.Commit {
+		p.Noop = true
+		p.After = clone(p.Before)
+		p.Summary = []string{fmt.Sprintf("%s is already part of %s: picking it again would make an empty commit, which git stops at.", git.Short(t.Commit), who)}
+		return nil
+	}
+	tc, err := src.RevList(ctx, repo.Query{Include: []string{t.Commit}, Max: 1})
+	if err != nil || len(tc) == 0 {
+		return fmt.Errorf("cannot read %s: %v", t.Name, err)
+	}
+	n := Node{Commit: tc[0], New: true}
+	n.ID, n.Parents = NewID(1), []string{in.Head}
+	p.Created = 1
+	p.After = append([]Node{n}, clone(p.Before)...)
+	move(p.After, in.Branch, n.ID, true)
+	p.Summary = []string{
+		fmt.Sprintf("git takes the change %s made (its diff against its parent) and commits it again on %s, with the same message and author.", git.Short(t.Commit), who),
+		"The copy has a new id because its parent differs. Nothing is lost: " + t.Name + " keeps the original.",
+	}
+	if len(tc[0].Parents) > 1 {
+		p.Warn = append(p.Warn, "This is a merge commit: git needs -m 1 to know which parent's side to take the change against.")
+	}
+	if in.Dirty > 0 {
+		p.Warn = append(p.Warn, fmt.Sprintf("Uncommitted changes in %s: git stops if the pick touches the same files.", files(in.Dirty)))
+	}
+	return nil
+}
+
+func (p *Plan) forcePush(ctx context.Context, src repo.Source, in Input) error {
+	if in.Branch == "" {
+		return fmt.Errorf("HEAD is detached: there is no branch to push")
+	}
+	var up git.Ref
+	var upName string
+	for _, r := range in.Refs {
+		if r.Kind == git.Branch && r.Short == in.Branch {
+			upName = r.Upstream
+		}
+	}
+	for _, r := range in.Refs {
+		if r.Kind == git.Remote && r.Short == upName {
+			up = r
+		}
+	}
+	if up.Name == "" {
+		return fmt.Errorf("%s has no upstream: push it once with git push -u", in.Branch)
+	}
+	remote, _, _ := strings.Cut(up.Short, "/")
+	p.Title = fmt.Sprintf("Force-push %s to %s", in.Branch, up.Short)
+	p.Command = "git push --force-with-lease"
+	base, err := src.MergeBase(ctx, in.Head, up.Commit)
+	if err != nil {
+		return err
+	}
+	// The remote keeps what its other branches reach.
+	var keep []string
+	for _, r := range in.Refs {
+		if r.Kind == git.Remote && r.Name != up.Name && strings.HasPrefix(r.Short, remote+"/") && !strings.HasSuffix(r.Name, "/HEAD") {
+			keep = append(keep, r.Commit)
+		}
+	}
+	if p.Lost, err = src.RevList(ctx, repo.Query{Include: []string{up.Commit}, Exclude: append(keep, in.Head)}); err != nil {
+		return err
+	}
+	refs := labels(in.Refs)
+	if p.Before, err = graph(ctx, src, []string{in.Head, up.Commit}, base, refs, in.Head); err != nil {
+		return err
+	}
+	p.After = clone(p.Before)
+	move(p.After, up.Short, in.Head, false)
+	markLost(p.After, p.Lost)
+	switch {
+	case up.Commit == in.Head:
+		p.Noop = true
+		p.Summary = []string{fmt.Sprintf("%s already has %s: nothing to push.", up.Short, git.Short(in.Head))}
+	case len(p.Lost) == 0:
+		p.Summary = []string{fmt.Sprintf("%s only adds commits to %s, so a plain git push does it: no force needed.", in.Branch, up.Short)}
+	default:
+		p.Summary = []string{
+			fmt.Sprintf("%s on %s moves from %s to %s.", strings.TrimPrefix(up.Short, remote+"/"), remote, git.Short(up.Commit), git.Short(in.Head)),
+			fmt.Sprintf("%s that only %s has will be gone from it. Anyone who already pulled keeps a copy, and their next pull will try to merge it back.", capital(commits(len(p.Lost))), remote),
+			"--force-with-lease refuses if the remote moved since your last fetch, so you cannot erase work you have not seen; plain --force would.",
+		}
+	}
+	return nil
+}
+
+func files(n int) string {
+	if n == 1 {
+		return "1 file"
+	}
+	return fmt.Sprintf("%d files", n)
+}
+
+func capital(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// SortRefs orders refs for display: the current branch, local branches,
+// remote-tracking branches, then tags, each by name.
+func SortRefs(refs []git.Ref, current string) {
+	rank := func(r git.Ref) int {
+		switch {
+		case r.Kind == git.Branch && r.Short == current:
+			return 0
+		case r.Kind == git.Branch:
+			return 1
+		case r.Kind == git.Remote:
+			return 2
+		case r.Kind == git.Tag:
+			return 3
+		}
+		return 4
+	}
+	sort.SliceStable(refs, func(i, j int) bool {
+		if a, b := rank(refs[i]), rank(refs[j]); a != b {
+			return a < b
+		}
+		return refs[i].Short < refs[j].Short
+	})
+}
