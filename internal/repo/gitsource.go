@@ -32,9 +32,13 @@ func (e *OldGitError) Error() string {
 }
 
 // Open finds the repository containing dir.
-func Open(dir string) (*Git, Info, error) {
+func Open(dir string) (*Git, Info, error) { return OpenTraced(dir, nil) }
+
+// OpenTraced is Open that tells trace about every git command it runs,
+// then and later (grove --debug).
+func OpenTraced(dir string, trace func(git.Call)) (*Git, Info, error) {
 	ctx := context.Background()
-	r := git.Runner{Dir: dir}
+	r := git.Runner{Dir: dir, Trace: trace}
 	if line, err := r.Line(ctx, "version"); err != nil {
 		if errors.Is(err, git.ErrNotFound) {
 			return nil, Info{}, err
@@ -53,7 +57,7 @@ func Open(dir string) (*Git, Info, error) {
 	if len(lines) != 2 {
 		return nil, Info{}, ErrNotRepo // a bare repository, or inside .git
 	}
-	g := &Git{r: git.Runner{Dir: lines[0]}, gitDir: lines[1]}
+	g := &Git{r: git.Runner{Dir: lines[0], Trace: trace}, gitDir: lines[1]}
 	info, err := g.Info(ctx)
 	return g, info, err
 }

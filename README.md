@@ -13,7 +13,12 @@ make run              # build and start in this directory
 ./bin/grove ~/code/x  # or point it at another repository
 ./bin/grove --demo    # a made-up repository, to look around
 make check            # gofmt, vet, tests
+make install          # the binary and man page, under /usr/local (PREFIX=…)
 ```
+
+`grove doctor` checks your git and the repository and explains what it finds: which newer git features grove can
+use, whether the clone is shallow or partial, how objects are packed, and how long `git status` takes there, with
+what would make it faster. `grove --debug FILE` logs every git command grove runs, with its time.
 
 ## Views
 
@@ -46,7 +51,8 @@ grove runs the `git` command for everything, in machine formats (`-z`, `--porcel
 its background refresh never takes the index lock from your own commands, and `GIT_NO_LAZY_FETCH=1`, so looking at
 a partial clone never goes to the network. The only commands that change anything are `git add`,
 `git restore --staged`, `git apply --cached` (staging) and `git branch` (rescuing a lost commit), and only when you
-press `s`, `u` or `b`.
+press `s`, `u` or `b`. (Cherry-pick previews ask `git merge-tree`, which writes objects no ref keeps; git's usual
+garbage collection removes them.)
 
 Previews are checked against git itself: a test makes random repositories, runs the real rebase, reset,
 cherry-pick or push, and compares what git created and orphaned with what grove said. Cherry-pick previews use

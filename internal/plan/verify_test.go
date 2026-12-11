@@ -253,3 +253,42 @@ func TestPreviewsMatchGit(t *testing.T) {
 		}
 	}
 }
+
+// A ref can be named like an option (refs/heads/--output=x) or hold shell
+// metacharacters. The preview's command must still be safe to paste, and
+// working it out must not pass the name to git either.
+func TestHostileRefNames(t *testing.T) {
+	s := sandbox{t: t, dir: t.TempDir()}
+	s.must("init", "-q")
+	s.must("symbolic-ref", "HEAD", "refs/heads/main")
+	s.must("commit", "-q", "--allow-empty", "-m", "one")
+	s.must("commit", "-q", "--allow-empty", "-m", "two")
+	s.must("update-ref", "refs/heads/--output=pwned", "HEAD~1")
+	s.must("update-ref", "refs/heads/x;touch${IFS}gotcha", "HEAD~1")
+	g, info, err := repo.Open(s.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	refs, _ := g.Refs(ctx)
+	id := s.must("rev-parse", "HEAD~1")
+	short := s.must("rev-parse", "--short", id)
+	for name, want := range map[string]string{
+		"--output=pwned":      "git reset --hard " + short,
+		"x;touch${IFS}gotcha": "git reset --hard 'x;touch${IFS}gotcha'",
+	} {
+		in := Input{Head: info.Head, Branch: info.Branch, Refs: refs, Target: Target{Name: name, Commit: id}}
+		p, err := Make(ctx, g, Reset, in)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if p.Command != want {
+			t.Errorf("%s: command %q, want %q", name, p.Command, want)
+		}
+		for _, f := range []string{"pwned", "gotcha"} {
+			if _, err := os.Stat(filepath.Join(s.dir, f)); err == nil {
+				t.Errorf("%s: a file %s was written", name, f)
+			}
+		}
+	}
+}

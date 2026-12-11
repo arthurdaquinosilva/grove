@@ -1,0 +1,152 @@
+.TH GROVE 1 2026-12-11 "grove" "User Commands"
+.SH NAME
+grove \- a terminal UI for git that explains what it shows
+.SH SYNOPSIS
+.B grove
+.RI [ flags ]
+.RI [ path ]
+.br
+.B grove doctor
+.RI [ path ]
+.SH DESCRIPTION
+.B grove
+shows a git repository and explains it: the commit graph with what each
+commit really is (its tree, its parents, its blob ids), the work tree, the
+index and HEAD side by side, branches and tags with how far each is ahead
+of or behind HEAD, and the reflog, which remembers every commit HEAD has
+been on, even ones no branch reaches any more.
+.PP
+Before a rebase, reset, cherry\-pick or force\-push, grove shows what it
+will do: the graph before and after, the commits it creates, and the ones
+it leaves unreachable, kept only by the reflog.
+grove does not run these commands; it shows the command to type.
+.PP
+Views: Graph, Changes, Branches, Reflog and Learn.
+Press
+.B ?
+inside grove for every key binding.
+.SH OPTIONS
+.TP
+.I path
+Any directory inside the work tree to show; the current directory by
+default.
+.TP
+.BI \-\-theme " name"
+Colour theme: dark (the default), light, colorblind (the Okabe\(enIto
+palette, distinguishable with any common colour\-vision deficiency) or mono
+(no colour). mono is the default when
+.B NO_COLOR
+is set.
+.TP
+.B \-\-demo
+Show a made\-up repository instead of a real one.
+.TP
+.BI \-\-debug " file"
+Append every git command grove runs to
+.IR file ,
+with how long it took, how many bytes it printed, and its error if any.
+The file is created readable only by you.
+.TP
+.B \-\-version
+Print the version and exit.
+.SH COMMANDS
+.TP
+.BI "grove doctor " \fR[\fIpath\fR]
+Check the installed git and the repository, and explain what grove finds:
+which newer git features it can use, where HEAD is and whether a merge or
+rebase is in progress, how many objects are loose or packed, whether there
+is a commit\-graph file, whether the clone is shallow or partial, and how
+long
+.B git status
+takes, with what would make it faster.
+It changes nothing.
+.SH KEYS
+.TP
+.B 1 \(en 5, tab
+Switch view.
+.TP
+.B \(ua \(da j k, pgup pgdn, g G
+Select, or scroll a detail.
+.TP
+.B enter \(->, esc \(<-
+Into the detail, and back.
+.TP
+.B r x c P
+Preview what
+.B git rebase
+onto,
+.B git reset \-\-hard
+to, or
+.B git cherry\-pick
+of the selected commit would do; or
+.BR "git push \-\-force\-with\-lease" .
+.TP
+.B s space, u
+Stage and unstage the selected file, or in its detail the selected hunk.
+.TP
+.B b
+In the Reflog, create a branch at the entry's commit (grove asks first).
+.TP
+.B ? h, q ctrl+c
+Help, and quit.
+.SH WHAT GROVE CHANGES
+grove reads with
+.BR GIT_OPTIONAL_LOCKS=0 ,
+so its background refresh never takes the index lock from your own git
+commands, and with
+.BR GIT_NO_LAZY_FETCH=1 ,
+so looking at a partial clone never fetches from the network (git 2.44 and
+newer).
+It changes the repository only when you press a key that says so:
+.B git add
+and
+.B git restore \-\-staged
+(s and u on a file),
+.B git apply \-\-cached
+(on a hunk) and
+.B git branch
+(b in the Reflog).
+Cherry\-pick previews ask
+.B git merge\-tree
+whether a pick would conflict, which writes objects into the object store
+that no ref keeps; git's usual garbage collection removes them.
+.SH ENVIRONMENT
+.TP
+.B NO_COLOR
+When set, grove uses the mono theme unless
+.B \-\-theme
+says otherwise.
+.PP
+Everything else in your git configuration applies as it would on the
+command line, except colour, pagers and path quoting, which grove turns
+off for the commands it runs.
+.SH EXIT STATUS
+0 on success, 1 when grove cannot run (no git, a git older than 2.23, or
+for
+.B doctor
+no repository), 2 for a mistake on the command line.
+.SH SECURITY
+Paths, commit messages, author names and branch names come from whoever
+made the repository.
+grove removes terminal escape sequences, control characters, bidirectional
+overrides and invalid UTF\-8 from them before drawing them, and quotes them
+in the
+.B \-\-debug
+log.
+.SH EXAMPLES
+.TP
+.B grove
+Show the repository you are in.
+.TP
+.B grove doctor ~/src/linux
+Find out why
+.B git status
+is slow there.
+.TP
+.B grove \-\-debug /tmp/grove.log
+See every git command grove runs.
+.SH SEE ALSO
+.BR git (1),
+.BR gitrevisions (7),
+.BR harbor (1),
+.BR pulse (1)

@@ -249,7 +249,7 @@ func TestStamp(t *testing.T) {
 }
 
 func TestClean(t *testing.T) {
-	if got := Clean("a\x1b[31mb\x07c\u009bd é‮evil​"); got != "a[31mbcd éevil" {
+	if got := Clean("a\x1b[31mb\x07c\u009bd \u00e9\u202eevil\u200b"); got != "a[31mbcd \u00e9evil" {
 		t.Errorf("Clean = %q", got)
 	}
 	if got := Clean("bad\xffbyte"); got != "bad�byte" {

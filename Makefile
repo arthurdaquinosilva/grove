@@ -1,12 +1,14 @@
 BINARY  := grove
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
+PREFIX  ?= /usr/local
+MANDIR  ?= $(PREFIX)/share/man/man1
 
 # tuikit is a private module: fetch it from GitHub with your git
 # credentials rather than the public module proxy.
 export GOPRIVATE ?= github.com/arthurdaquinosilva/*
 
-.PHONY: build run check test frames live-frames screenshots fuzz verify test-git-versions
+.PHONY: build run check test lint frames live-frames screenshots fuzz verify test-git-versions dist install
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/grove
@@ -21,6 +23,25 @@ check: ## gofmt + vet + tests
 
 test:
 	go test ./...
+
+lint: ## staticcheck, govulncheck and the man page
+	go run honnef.co/go/tools/cmd/staticcheck@latest ./...
+	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	mandoc -T lint -W warning docs/grove.1
+
+dist: ## release binaries: static Linux and macOS, amd64 and arm64
+	mkdir -p dist
+	@for os in linux darwin; do for arch in amd64 arm64; do \
+		echo "dist/$(BINARY)-$$os-$$arch"; \
+		GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-$$os-$$arch ./cmd/grove || exit 1; \
+	done; done
+	cd dist && shasum -a 256 $(BINARY)-* > SHA256SUMS
+	@ls -lh dist
+
+install: build ## install the binary and man page under $(PREFIX)
+	install -d $(PREFIX)/bin $(MANDIR)
+	install -m 0755 bin/$(BINARY) $(PREFIX)/bin/$(BINARY)
+	install -m 0644 docs/grove.1 $(MANDIR)/grove.1
 
 frames: ## print every view at every size
 	TUIKIT_DUMP=1 go test ./internal/ui -run TestDumpFrames -count=1 -v
@@ -42,7 +63,9 @@ fuzz: ## run every fuzz target for FUZZTIME each (default 30s)
 	done
 
 verify: ## check previews against real git in many random repositories (VERIFY=n, default 100)
-	GROVE_VERIFY=$(or $(VERIFY),100) go test ./internal/plan -run TestPreviewsMatchGit -count=1 -v -timeout 30m | grep -E "checked|FAIL|ok|verify_test"
+	@mkdir -p bin
+	@GROVE_VERIFY=$(or $(VERIFY),100) go test ./internal/plan -run TestPreviewsMatchGit -count=1 -v -timeout 60m > bin/verify.out 2>&1; \
+		s=$$?; grep -E "checked|FAIL|^ok|verify_test" bin/verify.out; exit $$s
 
 # Test binaries built for Linux run against older gits in containers.
 # bin/ is under $HOME, which colima shares with its VM.

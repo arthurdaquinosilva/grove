@@ -14,11 +14,23 @@ import (
 	"os/exec"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // Runner runs git in one repository.
 type Runner struct {
 	Dir string // any directory inside the work tree
+	// Trace, when set, is told about every command once it ends (--debug).
+	Trace func(Call)
+}
+
+// Call is one git command a Runner ran, for Trace.
+type Call struct {
+	Args      []string
+	Took      time.Duration
+	Bytes     int  // read from its standard output
+	Truncated bool // RunLimit stopped reading
+	Err       error
 }
 
 // Error is a git command that failed, with what it said.
@@ -63,33 +75,47 @@ var ErrNotFound = errors.New("the git command was not found on PATH")
 // turns off colour, pagers and path quoting.
 // Everything else in the user's configuration and hooks applies, as it
 // would on the command line.
-func (r Runner) Run(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
-	full := append([]string{"-C", r.Dir, "--no-pager", "-c", "color.ui=never", "-c", "core.quotepath=off"}, args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
-	cmd.Env = append(cmd.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+func (r Runner) Run(ctx context.Context, stdin []byte, args ...string) (out []byte, err error) {
+	if r.Trace != nil {
+		start := time.Now()
+		defer func() { r.Trace(Call{Args: args, Took: time.Since(start), Bytes: len(out), Err: err}) }()
+	}
+	cmd := r.command(ctx, args)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
-	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
+	var outb, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &outb, &errb
 	if err := cmd.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return nil, ErrNotFound
 		}
-		return out.Bytes(), &Error{Args: args, Stderr: errb.String(), Err: err}
+		return outb.Bytes(), &Error{Args: args, Stderr: errb.String(), Err: err}
 	}
-	return out.Bytes(), nil
+	return outb.Bytes(), nil
+}
+
+// command is git with args, in r's repository, with grove's environment.
+func (r Runner) command(ctx context.Context, args []string) *exec.Cmd {
+	full := append([]string{"-C", r.Dir, "--no-pager", "-c", "color.ui=never", "-c", "core.quotepath=off"}, args...)
+	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd.Env = append(cmd.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	return cmd
 }
 
 // RunLimit is Run that reads at most limit bytes of output, then stops
 // git: truncated says there was more. A diff of a huge generated file
 // should not be read into memory whole just to show its first screen.
 func (r Runner) RunLimit(ctx context.Context, limit int, args ...string) (out []byte, truncated bool, err error) {
+	if r.Trace != nil {
+		start := time.Now()
+		defer func() {
+			r.Trace(Call{Args: args, Took: time.Since(start), Bytes: len(out), Truncated: truncated, Err: err})
+		}()
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	full := append([]string{"-C", r.Dir, "--no-pager", "-c", "color.ui=never", "-c", "core.quotepath=off"}, args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
-	cmd.Env = append(cmd.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd := r.command(ctx, args)
 	var errb bytes.Buffer
 	cmd.Stderr = &errb
 	pipe, err := cmd.StdoutPipe()

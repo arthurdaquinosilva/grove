@@ -129,3 +129,23 @@ func TestForcePush(t *testing.T) {
 		t.Error("a branch without upstream should not plan a push")
 	}
 }
+
+// Commands are meant to be pasted: a ref name git would read as an option
+// becomes an id, and shell metacharacters are quoted.
+func TestCommandsAreSafeToPaste(t *testing.T) {
+	for in, want := range map[string]string{
+		"feature/x":      "feature/x",
+		"a;rm -rf ~":     `'a;rm -rf ~'`,
+		"it's$(x)":       `'it'\''s$(x)'`,
+		"v1.0+build@ok=": "v1.0+build@ok=",
+	} {
+		if got := shellArg(in); got != want {
+			t.Errorf("shellArg(%q) = %s, want %s", in, got, want)
+		}
+	}
+	for _, name := range []string{"--output=x", "-f", "a\x1b[2Jb", ""} {
+		if nameSafe(name) {
+			t.Errorf("%q passes as safe", name)
+		}
+	}
+}

@@ -58,4 +58,7 @@ What grove should do, as agreed when it was planned (2026-12-11). Like pulse, it
   tests against git 2.39 and 2.24 in containers (it caught `rev-list --stdin` refusing `--not --all` before 2.42).
   Tests must not use features newer than the minimum either (`git init -b` is 2.28).
 - Every view must fill every size in every theme (`frametest`), and mono must stay readable.
-- tuikit is private: the Makefile sets GOPRIVATE.
+- tuikit is private: the Makefile sets GOPRIVATE, and CI reads it with the `TUIKIT_DEPLOY_KEY` secret, as harbor's does.
+- `make lint` (staticcheck, govulncheck, mandoc) before a release; flags go in `docs/grove.1` (a test checks it);
+  user-visible changes go in CHANGELOG.md.
+- `grove --debug FILE` logs every git command with its time: the first place to look when something is slow.

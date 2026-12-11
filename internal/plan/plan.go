@@ -86,10 +86,13 @@ func Make(ctx context.Context, src repo.Source, op Op, in Input) (Plan, error) {
 	}
 	p := Plan{Op: op}
 	// A target given by id goes into the command as git's own unambiguous
-	// abbreviation.
-	if t := in.Target; t.Commit != "" && strings.HasPrefix(t.Commit, t.Name) {
+	// abbreviation; so does a ref whose name git would read as an option
+	// (refs/heads/--output=x can exist) or that cannot be shown as it is.
+	if t := in.Target; t.Commit != "" && (strings.HasPrefix(t.Commit, t.Name) || !nameSafe(t.Name)) {
 		if s, err := src.Abbrev(ctx, t.Commit); err == nil {
 			in.Target.Name = s
+		} else if !nameSafe(t.Name) {
+			in.Target.Name = t.Commit
 		}
 	}
 	var err error
@@ -220,7 +223,7 @@ func (p *Plan) reset(ctx context.Context, src repo.Source, in Input) error {
 	t := in.Target
 	who := in.where()
 	p.Title = fmt.Sprintf("Reset %s to %s", who, t.Name)
-	p.Command = "git reset --hard " + t.Name
+	p.Command = "git reset --hard " + shellArg(t.Name)
 	if t.Commit == in.Head {
 		p.Noop = true
 		p.Summary = []string{fmt.Sprintf("%s already points at %s: nothing would change.", who, git.Short(t.Commit))}
@@ -266,7 +269,7 @@ func (p *Plan) rebase(ctx context.Context, src repo.Source, in Input) error {
 	t := in.Target
 	who := in.where()
 	p.Title = fmt.Sprintf("Rebase %s onto %s", who, t.Name)
-	p.Command = "git rebase " + t.Name
+	p.Command = "git rebase " + shellArg(t.Name)
 	base, err := src.MergeBase(ctx, in.Head, t.Commit)
 	if err != nil {
 		return err
@@ -386,7 +389,7 @@ func (p *Plan) cherryPick(ctx context.Context, src repo.Source, in Input) error 
 	t := in.Target
 	who := in.where()
 	p.Title = fmt.Sprintf("Cherry-pick %s onto %s", t.Name, who)
-	p.Command = "git cherry-pick " + t.Name
+	p.Command = "git cherry-pick " + shellArg(t.Name)
 	base, err := src.MergeBase(ctx, in.Head, t.Commit)
 	if err != nil {
 		return err
@@ -542,4 +545,27 @@ func SortRefs(refs []git.Ref, current string) {
 		}
 		return refs[i].Short < refs[j].Short
 	})
+}
+
+// nameSafe reports whether a ref name can go into a command as it is:
+// git would not read it as an option, and it shows as it is.
+func nameSafe(name string) bool {
+	return name != "" && !strings.HasPrefix(name, "-") && repo.Clean(name) == name
+}
+
+// shellArg quotes s for a POSIX shell when it holds anything but letters,
+// digits and ._/@+-=,:%. Ref names may contain ; $ ( ) | & ` and quotes,
+// and the command is meant to be pasted.
+func shellArg(s string) string {
+	plain := s != ""
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._/@+-=,:%", r)) {
+			plain = false
+			break
+		}
+	}
+	if plain {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
