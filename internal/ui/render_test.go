@@ -214,7 +214,7 @@ func TestGraphDetailShowsTheObject(t *testing.T) {
 	style.Set("mono")
 	defer style.Set("dark")
 	frame := press(demoModel(160, 48), "1", "down", "down", "down", "down", "down", "down", "down", "down").View()
-	for _, want := range []string{"Merge branch 'feature/auth'", "The commit object", "tree", "parent", "A merge: 2 parents", "Tree ", "README.md", "(first parent)", "■─╮"} {
+	for _, want := range []string{"Merge branch 'feature/auth'", "The commit object", "tree", "parent", "A merge: 2 parents", "Tree ", "README.md", "(first parent)", "●─╮"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("graph lacks %q:\n%s", want, frame)
 		}
