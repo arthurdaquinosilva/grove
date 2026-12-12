@@ -102,6 +102,8 @@ var screens = []struct{ name, keys string }{
 	{"graph-filter", "1 ctrl+s"},
 	{"graph-compare", "1 end W < enter"},
 	{"search", "1 /"},
+	{"graph-patch", "1 down enter space enter down space"},
+	{"graph-patch-menu", "1 down enter space ctrl+p"},
 	{"branches-menu", "3 down d"},
 	{"plan-rebase", "3 ] down r"},
 	{"plan-reset", "3 ] down g h"},

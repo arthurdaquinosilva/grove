@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,7 +27,15 @@ type Command struct {
 	Message string
 	// Env adds variables, such as GIT_COMMITTER_DATE.
 	Env []string
+	// Files are written to <git dir>/grove/<name> before the command
+	// runs, and kept: a patch, a message, that the exec steps of a rebase
+	// read, maybe after it stopped and went on. FilePath says where.
+	Files map[string]string
 }
+
+// FilePath is where Command.Files puts name for the repository whose git
+// directory is gitDir.
+func FilePath(gitDir, name string) string { return filepath.Join(gitDir, "grove", name) }
 
 // String is the command as a person would type it, without the to-do
 // list or message grove supplies.
@@ -123,6 +132,19 @@ func (g *Git) command(ctx context.Context, c Command) (*exec.Cmd, func(), error)
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true", "GIT_SEQUENCE_EDITOR=true")
 	cmd.Env = append(cmd.Env, c.Env...)
+	if len(c.Files) > 0 {
+		if err := os.MkdirAll(filepath.Join(g.gitDir, "grove"), 0o700); err != nil {
+			return nil, nil, err
+		}
+		for name, body := range c.Files {
+			if name != filepath.Base(name) || name == "." || name == ".." {
+				return nil, nil, fmt.Errorf("bad file name %q", name)
+			}
+			if err := os.WriteFile(FilePath(g.gitDir, name), []byte(body), 0o600); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
 	var dir string
 	cleanup := func() {
 		if dir != "" {

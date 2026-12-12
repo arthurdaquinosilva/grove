@@ -140,6 +140,7 @@ type Model struct {
 	search       *searchState           // the last search (/), while it lasts
 	filter       repo.Filter            // what the graph is narrowed to (ctrl+s)
 	compare      string                 // the commit marked with W, to diff others against
+	patch        *customPatch           // lines picked from a commit (space in its diff), for ctrl+p
 	running      string                 // the command running now
 	log          []logEntry
 	showLog      bool

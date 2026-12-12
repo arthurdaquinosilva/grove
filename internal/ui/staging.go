@@ -204,7 +204,7 @@ func (m Model) fileLines(w int) (out []string, hunkRows, rows []int, hits diffHi
 			for j := range h.Lines {
 				chosen[j] = selected[lineRef{staged, i, j}]
 			}
-			lay := layoutHunk(prepHunk(f.Path, h), w, nw, chosen)
+			lay := layoutHunk(prepHunk(f.Path, h), w, nw, chosen, nil)
 			start := len(out)
 			for j, row := range lay.at {
 				hit := [2]int{-1, -1}

@@ -73,6 +73,8 @@ var helpGroups = []chrome.Group{
 		{Keys: "b", Desc: "bisect…"},
 		{Keys: "y  o", Desc: "copy…; open in the browser"},
 		{Keys: "ctrl+s", Desc: "filter by path or author…"},
+		{Keys: "space a", Desc: "in a commit's files, diff: pick a file, line, hunk"},
+		{Keys: "ctrl+p", Desc: "the patch picked: remove, move, apply…"},
 		{Keys: "W", Desc: "compare: mark a commit, diff another against it"},
 	}},
 	{Title: "Branches", Items: []chrome.Binding{
@@ -454,6 +456,10 @@ func (m Model) listKey(k string) (tea.Model, tea.Cmd) {
 	case "ctrl+s":
 		if m.tab == tabGraph {
 			return m.filterMenu()
+		}
+	case "ctrl+p":
+		if m.tab == tabGraph {
+			return m.patchMenu()
 		}
 	case "W":
 		if m.tab == tabGraph {

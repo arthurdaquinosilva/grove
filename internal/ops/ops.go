@@ -278,3 +278,22 @@ func Autosquash(ctx context.Context, r Reader, head, target string) (repo.Comman
 	}
 	return repo.Command{Args: args}, nil
 }
+
+// RemovePatch takes a patch (a diff from target's parent to target, or
+// part of it, in the file patchFile) out of target: after git picks
+// target, it applies the patch in reverse and amends. With msgFile set,
+// the patch then becomes a commit of its own right after target, with
+// the message in msgFile. The files must stay until the rebase ends: it
+// may stop on a conflict and go on later.
+func RemovePatch(ctx context.Context, r Reader, head, target, patchFile, msgFile string) (repo.Command, error) {
+	cs, base, err := Range(ctx, r, head, target)
+	if err != nil {
+		return repo.Command{}, err
+	}
+	p := repo.ShellArg(patchFile)
+	x := "git apply --reverse --index " + p + " && git commit --amend --no-edit --allow-empty"
+	if msgFile != "" {
+		x += " && git apply --index " + p + " && git commit --file=" + repo.ShellArg(msgFile)
+	}
+	return rebase(base, Todo(cs, Edit{After: map[string]string{target: x}}), ""), nil
+}

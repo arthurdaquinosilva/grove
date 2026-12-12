@@ -199,6 +199,8 @@ func FuzzParsers(f *testing.F) {
 			d.PatchLines(i, map[int]bool{0: true, 1: true, 3: true}, false)
 			d.PatchLines(i, map[int]bool{2: true}, true)
 		}
+		d.Select(map[int]map[int]bool{0: {0: true, 2: true}, 1: {1: true}}, false)
+		d.Select(map[int]map[int]bool{0: {1: true}, 1: {0: true, 2: true}}, true)
 		ParseTrack(string(b))
 		ParseMergeTree(b)
 		ParseVersion(string(b))

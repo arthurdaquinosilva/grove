@@ -28,6 +28,7 @@ type commitFiles struct {
 	cur    widget.Cursor
 	focus  bool // the diff is focused
 	scroll int
+	pick   [2]int // the changed line (hunk, line) the patch cursor is on
 }
 
 // changeDiff is one file's diff within a commit, as it loads.
@@ -137,14 +138,18 @@ func (m Model) viewFiles(w, h int) string {
 	f := m.cfiles[m.tab]
 	list := func(w, h int) string {
 		_, chs := m.filesDetail()
+		mw := 0
+		if m.patch != nil && m.patch.commit == f.id && m.canPatch() {
+			mw = 2
+		}
 		cols := []widget.Column{
-			{ID: 0, Title: "", Width: 8},
+			{ID: 0, Title: "", Width: 8 + mw},
 			{ID: 1, Title: "PATH", Width: 12, Flex: true},
 		}
 		cell := func(i int, c widget.Column, sel bool) string {
 			ch := chs[i]
 			if c.ID == 0 {
-				return changeWord(ch.Status, sel)
+				return m.patchMark(ch.Path, sel) + changeWord(ch.Status, sel)
 			}
 			path := repo.Clean(ch.Path)
 			if ch.OldPath != "" {
@@ -189,16 +194,23 @@ func (m Model) viewFiles(w, h int) string {
 
 // changeDiffLines draws the selected file's diff within the commit.
 func (m Model) changeDiffLines(w int) []string {
+	l, _ := m.changeDiffRows(w)
+	return l
+}
+
+// changeDiffRows is changeDiffLines and the row of the line the patch
+// cursor is on, or -1.
+func (m Model) changeDiffRows(w int) ([]string, int) {
 	ch, key := m.selectedChange()
 	if ch == nil {
-		return wrap("Select a file to see what the commit changed in it.", w, style.S.Muted)
+		return wrap("Select a file to see what the commit changed in it.", w, style.S.Muted), -1
 	}
 	d := m.changeDiffs[key]
 	switch {
 	case d == nil || d.loading:
-		return []string{style.S.Muted.Render("reading git diff …")}
+		return []string{style.S.Muted.Render("reading git diff …")}, -1
 	case d.err != nil:
-		return wrap(d.err.Error(), w, style.FG(colDel()))
+		return wrap(d.err.Error(), w, style.FG(colDel())), -1
 	}
 	var out []string
 	old, now := short(ch.OldID), short(ch.NewID)
@@ -223,8 +235,27 @@ func (m Model) changeDiffLines(w int) []string {
 	if len(d.d.Hunks) == 0 && !d.d.Binary && ch.Status != 'R' {
 		out = append(out, style.S.Muted.Render("no line changes (a mode change, or an empty file)"))
 	}
-	out = append(out, renderDiff(ch.Path, d.d, w)...)
-	return out
+	f := m.cfiles[m.tab]
+	if !m.canPatch() {
+		return append(out, renderDiff(ch.Path, d.d, w)...), -1
+	}
+	// Picking lines for a patch: the cursor on a changed line while the
+	// diff is focused, a mark on each line the patch has.
+	cur := [2]int{-1, -1}
+	if f.focus {
+		cur = f.pick
+	}
+	var marks map[int]map[int]bool
+	if p := m.patch; p != nil && p.commit == f.id {
+		if pf := p.files[ch.Path]; pf != nil {
+			marks = pf.sel
+		}
+	}
+	rows, at := renderPick(ch.Path, d.d, w, cur, marks)
+	if at >= 0 {
+		at += len(out)
+	}
+	return append(out, rows...), at
 }
 
 // commitFilesKey handles keys while a commit's files are open.
@@ -232,6 +263,12 @@ func (m Model) commitFilesKey(k string) (tea.Model, tea.Cmd) {
 	f := m.cfiles[m.tab]
 	_, chs := m.filesDetail()
 	if f.focus {
+		if mm, cmd, ok := m.pickKey(k); ok {
+			return mm, cmd
+		}
+		if k == "ctrl+p" {
+			return m.patchMenu()
+		}
 		lines := m.changeDiffLines(widget.CardInner(m.detailW()))
 		switch k {
 		case "left", "h":
@@ -255,7 +292,19 @@ func (m Model) commitFilesKey(k string) (tea.Model, tea.Cmd) {
 	case "enter", "right", "l":
 		if ch != nil {
 			f.focus = true
+			m.cfiles[m.tab] = f
+			m.showPick()
+			return m, nil
 		}
+	case " ":
+		if m.canPatch() {
+			return m.withPatch(func(m Model, pf *patchFile) Model {
+				toggleLines(pf, changed(pf.d))
+				return m
+			})
+		}
+	case "ctrl+p":
+		return m.patchMenu()
 	case "left", "h":
 		f.open = false
 	case "ctrl+s":
@@ -347,7 +396,13 @@ func (m Model) filesHints() []string {
 	h := func(k, d string) string { return chrome.Hint(k, d) }
 	end := []string{h("?", "all keys"), h("q", "quit")}
 	if m.cfiles[m.tab].focus {
+		if m.canPatch() {
+			return append([]string{h("↑↓", "line"), h("space", "pick line"), h("a", "pick hunk"), h("ctrl+p", "patch"), h("esc", "files")}, end...)
+		}
 		return append([]string{h("↑↓", "scroll"), h("esc", "files")}, end...)
+	}
+	if m.canPatch() {
+		return append([]string{h("↑↓", "file"), h("enter", "diff"), h("space", "pick file"), h("ctrl+p", "patch"), h("c", "check out"), h("esc", "back")}, end...)
 	}
 	return append([]string{h("↑↓", "file"), h("enter", "diff"), h("c", "check out file"), h("e", "edit"), h("esc", "back")}, end...)
 }

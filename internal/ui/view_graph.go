@@ -65,6 +65,9 @@ func (m Model) graphTable(w, h int) string {
 			if labels != "" {
 				labels += " "
 			}
+			if m.patch != nil && cm.ID == m.patch.commit {
+				labels = paint("◐ patch", sel, style.FG(colMod()).Bold(true).Render) + " " + labels
+			}
 			if cm.ID == m.compare {
 				labels = paint("⇔ compare", sel, style.FG(colMod()).Bold(true).Render) + " " + labels
 			}

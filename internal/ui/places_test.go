@@ -98,3 +98,81 @@ func TestSubmoduleOpenAndBack(t *testing.T) {
 		t.Fatal("did not come back to the submodules")
 	}
 }
+
+// patchRepo has a commit "edit" that changes the second and the last
+// line of a 30-line file: two hunks.
+func patchRepo(t *testing.T) *sandbox {
+	s := newSandbox(t)
+	var lines []string
+	for i := 1; i <= 30; i++ {
+		lines = append(lines, "line "+string(rune('a'+i%26)))
+	}
+	s.commit("f.txt", strings.Join(lines, "\n")+"\n", "base")
+	lines[1], lines[29] = "top changed", "end changed"
+	s.commit("f.txt", strings.Join(lines, "\n")+"\n", "edit")
+	s.commit("g.txt", "g\n", "after")
+	return s
+}
+
+// toEdit opens the files of the commit "edit" and focuses f.txt's diff.
+func toEdit(t *testing.T, m tea.Model) tea.Model {
+	t.Helper()
+	m = press(m, "1", "down", "enter", "enter")
+	if !m.(Model).cfiles[tabGraph].focus {
+		t.Fatal("the diff is not focused")
+	}
+	return m
+}
+
+func TestPatchRemoveFromCommit(t *testing.T) {
+	s := patchRepo(t)
+	m := toEdit(t, s.model())
+	// The first changed line is the top's removal, then its addition.
+	m = press(m, "space", "down", "space")
+	if p := m.(Model).patch; p == nil || p.files["f.txt"].lines() != 2 {
+		t.Fatalf("patch: %+v", m.(Model).patch)
+	}
+	if !strings.Contains(view(m), "●") {
+		t.Fatal("the picked lines are not marked")
+	}
+	m = press(m, "ctrl+p", "d")
+	noFailure(t, m)
+	if m.(Model).patch != nil {
+		t.Fatal("the patch stayed after it was used")
+	}
+	if got := s.git("log", "--format=%s"); got != "after\nedit\nbase" {
+		t.Fatalf("history: %q", got)
+	}
+	edit := s.git("show", "HEAD~1:f.txt")
+	if strings.Contains(edit, "top changed") || !strings.Contains(edit, "end changed") {
+		t.Fatalf("edit now:\n%s", edit)
+	}
+	if st := s.git("status", "--porcelain"); st != "" {
+		t.Fatalf("status: %q", st)
+	}
+}
+
+func TestPatchToNewCommitAndWorkTree(t *testing.T) {
+	s := patchRepo(t)
+	m := toEdit(t, s.model())
+	// a picks the hunk the cursor is in: the top one.
+	m = press(m, "a", "ctrl+p", "n")
+	if m.(Model).commit == nil {
+		t.Fatal("no commit box for the new commit")
+	}
+	m = press(m, "enter")
+	noFailure(t, m)
+	if got := s.git("log", "--format=%s"); got != "after\nedit (part)\nedit\nbase" {
+		t.Fatalf("history: %q", got)
+	}
+	if s.git("show", "HEAD~2:f.txt") == s.git("show", "HEAD~1:f.txt") {
+		t.Fatal("the new commit changes nothing")
+	}
+	// A whole file picked from the list, applied in reverse to the work
+	// tree: g.txt goes.
+	m = press(m, "esc", "esc", "esc", "1", "<", "enter", "space", "ctrl+p", "r")
+	noFailure(t, m)
+	if st := s.git("status", "--porcelain"); st != "D g.txt" && st != " D g.txt" {
+		t.Fatalf("status after the reverse apply: %q", st)
+	}
+}
