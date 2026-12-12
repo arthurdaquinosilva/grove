@@ -1,16 +1,16 @@
 // Package graph lays out a commit graph in lanes, one row per commit, the
 // way `git log --graph` does but with box-drawing lines:
 //
-//	●     Merge branch 'feature/auth'
+//	■     Merge branch 'feature/auth'
 //	├─╮
-//	│ ●   Add session cookies
+//	│ ■   Add session cookies
 //
 // is drawn instead as
 //
-//	●─╮   Merge branch 'feature/auth'
-//	│ ●   Add session cookies
-//	● │   Bump dependencies
-//	●─╯   Load configuration
+//	■─╮   Merge branch 'feature/auth'
+//	│ ■   Add session cookies
+//	■ │   Bump dependencies
+//	■─╯   Load configuration
 //
 // Each lane is two cells wide: the line and a gap that horizontal
 // connections cross. Commits must come children before parents (git's
@@ -35,10 +35,13 @@ type Cell struct {
 	Lane int  // which lane's colour the cell takes; -1 for none
 }
 
-// Rune is the character the cell is drawn as.
+// Rune is the character the cell is drawn as. A commit is ■, not ●: many
+// fonts put ● on the maths axis, or lack it and borrow it from one that
+// does, so it sits below the ─ that terminals draw at the cell's middle.
+// ■ sits on it in more of them.
 func (c Cell) Rune() rune {
 	if c.Node {
-		return '●'
+		return '■'
 	}
 	return glyphs[c.Dirs]
 }
