@@ -633,3 +633,19 @@ func (g *Git) Open(dir string) (Source, Info, error) {
 	}
 	return s, info, nil
 }
+
+// Blame implements Source.
+func (g *Git) Blame(ctx context.Context, path string, ranges [][2]int) ([]string, error) {
+	if len(ranges) == 0 {
+		return nil, nil
+	}
+	args := []string{"blame", "--porcelain"}
+	for _, r := range ranges {
+		args = append(args, fmt.Sprintf("-L%d,+%d", r[0], max(1, r[1])))
+	}
+	out, err := g.r.Run(ctx, nil, append(args, "HEAD", "--", path)...)
+	if err != nil {
+		return nil, err
+	}
+	return git.ParseBlameCommits(out), nil
+}

@@ -208,6 +208,7 @@ func FuzzParsers(f *testing.F) {
 		ParseWorktrees(b)
 		ParseGitlinks(b)
 		ParseSubmoduleConfig(b)
+		ParseBlameCommits(b)
 		lines := strings.Split(string(b), "\n")
 		for _, c := range ParseConflicts(lines) {
 			Resolve(lines, c, "both")
@@ -259,5 +260,14 @@ func TestParsePlaces(t *testing.T) {
 	names, path, url := ParseSubmoduleConfig([]byte("submodule.lib/sub.path\nlib/sub\x00submodule.lib/sub.url\nhttps://x/sub.git\x00submodule.v1.0.path\nv1\x00"))
 	if fmt.Sprint(names) != "[lib/sub v1.0]" || path["lib/sub"] != "lib/sub" || url["lib/sub"] != "https://x/sub.git" || path["v1.0"] != "v1" {
 		t.Errorf("config: %v %v %v", names, path, url)
+	}
+}
+
+func TestParseBlameCommits(t *testing.T) {
+	idB := strings.Repeat("b", 40)
+	out := idA + " 3 3 2\nauthor A\nfilename f\n\tline three\n" + idA + " 4 4\n\tline four\n" + idB + " 9 5 1\nauthor B\nsummary 1 2 3\nfilename f\n\tline five\n" +
+		"\t" + strings.Repeat("c", 40) + " 1 2\n"
+	if got := fmt.Sprint(ParseBlameCommits([]byte(out))); got != fmt.Sprint([]string{idA, idB}) {
+		t.Errorf("%s", got)
 	}
 }

@@ -292,6 +292,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.diffs[msg.path] = msg.d
 		m.clampHunk()
 		return m, nil
+	case baseMsg:
+		return m.applyBase(msg)
 	case planMsg:
 		if m.plan != nil && m.plan.op == msg.op {
 			m.plan.p, m.plan.err, m.plan.loading = msg.p, msg.err, false

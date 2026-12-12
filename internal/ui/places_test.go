@@ -293,3 +293,34 @@ func TestChangesTree(t *testing.T) {
 		t.Fatal("` did not go back to the list")
 	}
 }
+
+func TestFindBaseCommit(t *testing.T) {
+	s := newSandbox(t)
+	s.commit("a.txt", "one\ntwo\nthree\n", "add a")
+	s.commit("b.txt", "uno\ndos\n", "add b")
+	s.commit("c.txt", "x\n", "add c")
+	// A change to a line "add a" wrote: its base is "add a".
+	s.write("a.txt", "one\nTWO\nthree\n")
+	m := s.model()
+	m = press(m, "2", "ctrl+f")
+	mm := m.(Model)
+	if mm.tab != tabGraph || mm.commits[mm.panes[tabGraph].cur.Pos].Subject != "add a" {
+		t.Fatalf("tab %d, selected %q; note %q", mm.tab, mm.commits[mm.panes[tabGraph].cur.Pos].Subject, mm.note)
+	}
+	// Lines only added after a line of "add b", staged: its base is "add b".
+	s.git("checkout", "--", "a.txt")
+	s.write("b.txt", "uno\ndos\ntres\n")
+	s.git("add", "b.txt")
+	m = press(m, "R", "2", "ctrl+f")
+	mm = m.(Model)
+	if mm.commits[mm.panes[tabGraph].cur.Pos].Subject != "add b" {
+		t.Fatalf("selected %q; note %q", mm.commits[mm.panes[tabGraph].cur.Pos].Subject, mm.note)
+	}
+	// Changes on two commits' lines: no single base.
+	s.write("a.txt", "ONE\ntwo\nthree\n")
+	s.git("add", "a.txt")
+	m = press(m, "R", "2", "ctrl+f")
+	if mm := m.(Model); mm.tab != tabChanges || !mm.noteErr || !strings.Contains(mm.note, "2 commits") {
+		t.Fatalf("two bases: tab %d, note %q", mm.tab, mm.note)
+	}
+}

@@ -361,3 +361,21 @@ func (d *Demo) Submodules(context.Context) ([]git.Submodule, error) {
 
 // Open implements Source: the demo has nothing else to open.
 func (d *Demo) Open(string) (Source, Info, error) { return nil, Info{}, ErrDemo }
+
+// Blame implements Source: the newest commit that touched path.
+func (d *Demo) Blame(_ context.Context, path string, ranges [][2]int) ([]string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	head := d.reach([]string{d.refs["refs/heads/"+d.head]})
+	for _, c := range d.commits {
+		if !head[c.ID] {
+			continue
+		}
+		for _, ch := range c.changes {
+			if ch.Path == path {
+				return []string{c.ID}, nil
+			}
+		}
+	}
+	return nil, nil
+}

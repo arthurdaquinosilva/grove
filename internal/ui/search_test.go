@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -198,5 +199,12 @@ func TestSortBranches(t *testing.T) {
 	m = press(m, "s", "n")
 	if m.(Model).recentFirst {
 		t.Fatal("still by date")
+	}
+}
+
+func TestBlameRanges(t *testing.T) {
+	d := git.ParseDiff([]byte("diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -3,4 +3,4 @@\n c\n-x\n-y\n+X\n c\n-z\n@@ -20,1 +20,3 @@\n c\n+n\n+m\n@@ -0,0 +1 @@\n+top\n"))
+	if got := fmt.Sprint(blameRanges(d)); got != "[[4 2] [7 1] [20 1]]" {
+		t.Fatalf("%s", got)
 	}
 }

@@ -136,6 +136,9 @@ type Source interface {
 	Worktrees(ctx context.Context) ([]git.Worktree, error)
 	// Submodules lists the submodules the index records.
 	Submodules(ctx context.Context) ([]git.Submodule, error)
+	// Blame lists the commits that last changed the given lines of path
+	// in HEAD: ranges of (first line, count), from 1.
+	Blame(ctx context.Context, path string, ranges [][2]int) ([]string, error)
 	// Open reads another repository: a worktree or a submodule (dir
 	// relative to the root, or absolute).
 	Open(dir string) (Source, Info, error)

@@ -122,3 +122,31 @@ func ParseSubmoduleConfig(b []byte) (names []string, path, url map[string]string
 	}
 	return names, path, url
 }
+
+// ParseBlameCommits reads `git blame --porcelain` and returns the commits
+// it names, in the order they first appear. Each group of lines starts
+// with a header "<id> <orig line> <final line> [<lines>]".
+func ParseBlameCommits(b []byte) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, l := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(l, "\t") {
+			continue // a line of the file: anything at all
+		}
+		f := strings.Fields(l)
+		if len(f) < 3 || len(f) > 4 || !IsID(f[0]) || seen[f[0]] {
+			continue
+		}
+		numeric := true
+		for _, n := range f[1:] {
+			for _, r := range n {
+				numeric = numeric && r >= '0' && r <= '9'
+			}
+		}
+		if numeric {
+			seen[f[0]] = true
+			out = append(out, f[0])
+		}
+	}
+	return out
+}
