@@ -1,0 +1,285 @@
+package ops
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/arthurdaquinosilva/grove/internal/git"
+	"github.com/arthurdaquinosilva/grove/internal/repo"
+)
+
+type sandbox struct {
+	t   *testing.T
+	dir string
+	g   *repo.Git
+}
+
+func (s *sandbox) git(args ...string) string {
+	s.t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", s.dir}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		s.t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (s *sandbox) write(name, body string) {
+	s.t.Helper()
+	if err := os.WriteFile(filepath.Join(s.dir, name), []byte(body), 0o644); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// commit adds a file of its own, so picks never conflict.
+func (s *sandbox) commit(name string) string {
+	s.write(name+".txt", name+"\n")
+	s.git("add", name+".txt")
+	s.git("commit", "-q", "-m", name, "-m", "body of "+name)
+	return s.git("rev-parse", "HEAD")
+}
+
+func (s *sandbox) head() string { return s.git("rev-parse", "HEAD") }
+
+func (s *sandbox) subjects() string { return s.git("log", "--format=%s", "--reverse") }
+
+// exec runs commands as grove would, failing the test on an error.
+func (s *sandbox) exec(cs ...repo.Command) {
+	s.t.Helper()
+	for _, c := range cs {
+		if out, err := s.g.Exec(context.Background(), c); err != nil {
+			s.t.Fatalf("%s: %v\n%s", c, err, out)
+		}
+	}
+}
+
+// newSandbox makes a repository with commits a, b, c, d on main.
+func newSandbox(t *testing.T) (*sandbox, map[string]string) {
+	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@a", "GIT_COMMITTER_NAME": "a",
+		"GIT_COMMITTER_EMAIL": "a@a", "GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1"} {
+		t.Setenv(k, v)
+	}
+	s := &sandbox{t: t, dir: t.TempDir()}
+	s.git("init", "-q")
+	s.git("symbolic-ref", "HEAD", "refs/heads/main")
+	ids := map[string]string{}
+	for _, n := range []string{"a", "b", "c", "d"} {
+		ids[n] = s.commit(n)
+	}
+	g, _, err := repo.Open(s.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.g = g
+	return s, ids
+}
+
+func TestSquashAndFixup(t *testing.T) {
+	ctx := context.Background()
+	s, ids := newSandbox(t)
+	tree := s.git("rev-parse", "HEAD^{tree}")
+	s.write("dirty.txt", "uncommitted\n") // untracked: left alone
+	s.write("a.txt", "edited\n")          // tracked and changed: autostashed and restored
+	c, err := Squash(ctx, s.g, s.head(), ids["c"], false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(c)
+	if got := s.subjects(); got != "a\nb\nd" {
+		t.Errorf("after squashing c into b: %q", got)
+	}
+	if got := s.git("log", "-1", "--skip=1", "--format=%B"); got != "b\n\nbody of b\n\nc\n\nbody of c" {
+		t.Errorf("squashed message %q: both messages, comments stripped", got)
+	}
+	if s.git("rev-parse", "HEAD^{tree}") != tree || s.git("show", ":a.txt") != "a" {
+		t.Error("the squash changed the tree or the index")
+	}
+	if b, _ := os.ReadFile(filepath.Join(s.dir, "a.txt")); string(b) != "edited\n" {
+		t.Errorf("uncommitted change not restored: %q", b)
+	}
+
+	s, ids = newSandbox(t)
+	c, err = Squash(ctx, s.g, s.head(), ids["d"], true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(c)
+	if got := s.git("log", "-1", "--format=%B"); got != "c\n\nbody of c" {
+		t.Errorf("fixup kept %q", got)
+	}
+	if _, err := Squash(ctx, s.g, s.head(), ids["a"], false); err == nil {
+		t.Error("squashing the root commit down")
+	}
+	// Squashing the second commit into the root uses --root.
+	c, err = Squash(ctx, s.g, s.head(), ids["b"], true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(c)
+	if got := s.subjects(); got != "a\nc" {
+		t.Errorf("after fixing b into the root: %q", got)
+	}
+}
+
+func TestDropMoveReword(t *testing.T) {
+	ctx := context.Background()
+	s, ids := newSandbox(t)
+	c, err := Drop(ctx, s.g, s.head(), ids["b"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(c)
+	if got := s.subjects(); got != "a\nc\nd" {
+		t.Errorf("after drop: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(s.dir, "b.txt")); err == nil {
+		t.Error("b.txt survived the drop")
+	}
+
+	s, ids = newSandbox(t)
+	c, err = Move(ctx, s.g, s.head(), ids["b"], true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(c)
+	if got := s.subjects(); got != "a\nc\nb\nd" {
+		t.Errorf("after moving b up: %q", got)
+	}
+	newC := s.git("rev-parse", "HEAD~2")
+	c, err = Move(ctx, s.g, s.head(), newC, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(c)
+	if got := s.subjects(); got != "c\na\nb\nd" {
+		t.Errorf("after moving c down past the root: %q", got)
+	}
+	if _, err := Move(ctx, s.g, s.head(), s.head(), true); err == nil {
+		t.Error("moving HEAD up")
+	}
+
+	s, ids = newSandbox(t)
+	c, err = Reword(ctx, s.g, s.head(), ids["b"], "B, reworded\n\nwith a new body\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(c)
+	if got := s.subjects(); got != "a\nB, reworded\nc\nd" {
+		t.Errorf("after reword: %q", got)
+	}
+	c, err = Reword(ctx, s.g, s.head(), s.head(), "D\n")
+	if err != nil || c.Args[0] != "commit" {
+		t.Fatalf("reword HEAD: %v %v", c, err)
+	}
+	s.write("staged.txt", "s\n")
+	s.git("add", "staged.txt")
+	s.exec(c)
+	if got := s.git("log", "-1", "--format=%s"); got != "D" {
+		t.Errorf("HEAD reworded to %q", got)
+	}
+	if s.git("diff", "--cached", "--name-only") != "staged.txt" {
+		t.Error("rewording HEAD committed the staged change too")
+	}
+}
+
+func TestAmendIntoAndAutosquash(t *testing.T) {
+	ctx := context.Background()
+	s, ids := newSandbox(t)
+	s.write("b.txt", "b, amended\n")
+	s.git("add", "b.txt")
+	s.write("c.txt", "unstaged change\n")
+	cs, err := AmendInto(ctx, s.g, s.head(), ids["b"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(cs...)
+	if got := s.subjects(); got != "a\nb\nc\nd" {
+		t.Errorf("after amending into b: %q", got)
+	}
+	if got := s.git("show", "HEAD~2:b.txt"); got != "b, amended" {
+		t.Errorf("b now holds %q", got)
+	}
+	if b, _ := os.ReadFile(filepath.Join(s.dir, "c.txt")); string(b) != "unstaged change\n" {
+		t.Errorf("the unstaged change was lost: %q", b)
+	}
+
+	s, ids = newSandbox(t)
+	s.write("a.txt", "fix for a\n")
+	s.git("commit", "-q", "-a", "--fixup="+ids["a"])
+	s.commit("e")
+	c, err := Autosquash(ctx, s.g, s.head(), ids["a"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(c)
+	if got := s.subjects(); got != "a\nb\nc\nd\ne" {
+		t.Errorf("after autosquash: %q", got)
+	}
+}
+
+func TestEditAndResetAuthor(t *testing.T) {
+	ctx := context.Background()
+	s, ids := newSandbox(t)
+	c, err := EditAt(ctx, s.g, s.head(), ids["b"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(c)
+	if s.head() != ids["b"] {
+		t.Errorf("stopped at %s, want b", s.head())
+	}
+	if _, err := os.Stat(filepath.Join(s.dir, ".git", "rebase-merge")); err != nil {
+		t.Error("no rebase in progress")
+	}
+	s.exec(repo.Command{Args: []string{"rebase", "--continue"}})
+	if got := s.subjects(); got != "a\nb\nc\nd" {
+		t.Errorf("after continuing: %q", got)
+	}
+
+	t.Setenv("GIT_AUTHOR_NAME", "someone else")
+	t.Setenv("GIT_AUTHOR_EMAIL", "else@x")
+	head := s.head()
+	c, err = ResetAuthor(ctx, s.g, head, s.git("rev-parse", "HEAD~2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(c)
+	if got := s.git("log", "--format=%an", "--reverse"); got != "a\nsomeone else\na\na" {
+		t.Errorf("authors %q", got)
+	}
+}
+
+func TestRangeRefuses(t *testing.T) {
+	ctx := context.Background()
+	s, ids := newSandbox(t)
+	s.git("checkout", "-q", "-b", "side", ids["b"])
+	side := s.commit("side")
+	s.git("checkout", "-q", "main")
+	if _, _, err := Range(ctx, s.g, s.head(), side); err == nil || !strings.Contains(err.Error(), "not in the current branch") {
+		t.Errorf("a commit on another branch: %v", err)
+	}
+	s.git("merge", "-q", "--no-ff", "-m", "merge side", "side")
+	if _, _, err := Range(ctx, s.g, s.head(), ids["c"]); err == nil || !strings.Contains(err.Error(), "merge") {
+		t.Errorf("across a merge: %v", err)
+	}
+	// Above the merge is fine.
+	s.commit("e")
+	if cs, base, err := Range(ctx, s.g, s.head(), s.head()); err != nil || len(cs) != 1 || base == "" {
+		t.Errorf("HEAD alone: %v %q %v", cs, base, err)
+	}
+}
+
+// A subject is only a comment in the to-do list: a newline in it must not
+// smuggle in an exec line.
+func TestTodoIsOneLinePerCommit(t *testing.T) {
+	cs := []git.Commit{{ID: "aaaa", Subject: "x\nexec rm -rf ~"}, {ID: "bbbb", Subject: "fine"}}
+	got := Todo(cs, Edit{Action: map[string]string{"bbbb": "drop"}, After: map[string]string{"aaaa": "git log"}})
+	want := "pick aaaa x exec rm -rf ~\nexec git log\ndrop bbbb fine\n"
+	if got != want {
+		t.Errorf("%q\nwant %q", got, want)
+	}
+}
