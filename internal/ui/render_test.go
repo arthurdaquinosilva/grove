@@ -99,6 +99,8 @@ var screens = []struct{ name, keys string }{
 	{"changes", "2"},
 	{"changes-hunks", "2 enter down"},
 	{"changes-untracked", "2 end"},
+	{"changes-tree", "2 `"},
+	{"changes-tree-dir", "2 ` down"},
 	{"branches", "3"},
 	{"branches-remote", "3 down down down down down"},
 	{"branches-tags", "3 ] ]"},

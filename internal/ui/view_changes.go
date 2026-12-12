@@ -54,11 +54,12 @@ func (m Model) allFiles() []git.FileStatus {
 }
 
 func (m Model) selectedFile() *git.FileStatus {
-	fs := m.files()
-	if p := m.panes[tabChanges].cur.Pos; p >= 0 && p < len(fs) {
-		return &fs[p]
+	r := m.selectedRow()
+	if r == nil || r.file < 0 {
+		return nil
 	}
-	return nil
+	fs := m.files()
+	return &fs[r.file]
 }
 
 func (m Model) fileByPath(path string) *git.FileStatus {
@@ -80,6 +81,9 @@ func (m Model) viewChanges(w, h int) string {
 	}
 	p := m.panes[tabChanges]
 	return m.master(w, h, p.focus, m.changesTable, func(w, h int, focused bool) string {
+		if dir := m.selectedDir(); dir != "" {
+			return scrollCard("Directory", "", m.dirLines(dir, widget.CardInner(w)), p.scroll, w, h, focused)
+		}
 		f := m.selectedFile()
 		title := "Nothing to commit"
 		if f != nil {
@@ -113,6 +117,7 @@ func (m Model) counts() (staged, unstaged, untracked, conflicts int) {
 
 func (m Model) changesTable(w, h int) string {
 	files := m.files()
+	rows := m.changeRows()
 	s, u, n, c := m.counts()
 	var parts []string
 	add := func(k int, word string) {
@@ -134,7 +139,18 @@ func (m Model) changesTable(w, h int) string {
 		{ID: ccPath, Title: "PATH", Width: 12, Flex: true},
 	}
 	cell := func(i int, c widget.Column, sel bool) string {
-		f := files[i]
+		r := rows[i]
+		if r.file < 0 {
+			if c.ID != ccPath {
+				return ""
+			}
+			fold := "▾ "
+			if m.collapsed[r.dir] {
+				fold = "▸ "
+			}
+			return strings.Repeat("  ", r.depth) + paint(fold+repo.Clean(r.name)+"/", sel, style.S.Subtle.Render)
+		}
+		f := files[r.file]
 		switch c.ID {
 		case ccStaged:
 			if f.Kind == git.Untracked {
@@ -148,14 +164,20 @@ func (m Model) changesTable(w, h int) string {
 			return changeWord(f.Unstaged, sel)
 		case ccPath:
 			path := repo.Clean(f.Path)
+			if m.tree {
+				path = strings.Repeat("  ", r.depth) + "  " + repo.Clean(r.name)
+			}
 			if f.OldPath != "" {
 				path = repo.Clean(f.OldPath) + " → " + path
+				if m.tree {
+					path = strings.Repeat("  ", r.depth) + "  " + repo.Clean(r.name) + " ← " + repo.Clean(f.OldPath)
+				}
 			}
 			return paint(path, sel, style.S.Text.Render)
 		}
 		return ""
 	}
-	t := widget.Table{Columns: cols, Rows: len(files), Cell: cell, Cursor: m.panes[tabChanges].cur, Above: above}
+	t := widget.Table{Columns: cols, Rows: len(rows), Cell: cell, Cursor: m.panes[tabChanges].cur, Above: above}
 	info := ""
 	if m.fileFilter != filterNone {
 		info = style.FG(colMod()).Render("▼ ") + style.S.Subtle.Render(fileFilterNames[m.fileFilter])

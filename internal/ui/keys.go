@@ -52,6 +52,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "y", Desc: "copy the path"},
 		{Keys: "M", Desc: "merge conflict options…"},
 		{Keys: "ctrl+b", Desc: "show only staged, unstaged… files"},
+		{Keys: "`", Desc: "the files as a tree, or a list"},
 	}},
 	{Title: "Changes detail", Items: []chrome.Binding{
 		{Keys: "↑↓", Desc: "select a line (or a hunk)"},
@@ -208,7 +209,7 @@ func (m Model) listLen() int {
 	case tabGraph:
 		return len(m.commits)
 	case tabChanges:
-		return len(m.files())
+		return len(m.changeRows())
 	case tabBranches:
 		return m.branchLen()
 	case tabReflog:
@@ -229,6 +230,9 @@ func (m Model) detailLines() []string {
 	case tabGraph:
 		return m.commitLines(m.selectedCommitID(), w)
 	case tabChanges:
+		if dir := m.selectedDir(); dir != "" {
+			return m.dirLines(dir, w)
+		}
 		l, _, _, _ := m.fileLines(w)
 		return l
 	case tabBranches:
@@ -461,6 +465,19 @@ func (m Model) listKey(k string) (tea.Model, tea.Cmd) {
 	}
 	if k == "enter" && (m.tab == tabGraph || m.tab == tabReflog || m.tab == tabStash) {
 		return m.openFiles()
+	}
+	if m.tab == tabChanges {
+		if k == "`" {
+			m.tree = !m.tree
+			m.panes[tabChanges].cur = widget.Cursor{}
+			m.moves++
+			return m, m.settled()
+		}
+		if dir := m.selectedDir(); dir != "" {
+			if mm, cmd, ok := m.dirKey(k, dir); ok {
+				return mm, cmd
+			}
+		}
 	}
 	switch k {
 	case "enter", "right", "l":

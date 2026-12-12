@@ -77,8 +77,13 @@ func (m Model) searchTexts(s searchState) []string {
 			out = append(out, t)
 		}
 	case tabChanges:
-		for _, f := range m.files() {
-			out = append(out, f.OldPath+" "+f.Path)
+		files := m.files()
+		for _, r := range m.changeRows() {
+			if r.file < 0 {
+				out = append(out, r.dir+"/")
+			} else {
+				out = append(out, files[r.file].OldPath+" "+files[r.file].Path)
+			}
 		}
 	case tabBranches:
 		switch m.branchTab {

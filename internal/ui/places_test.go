@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -243,5 +244,52 @@ func TestCoAuthorAndSetAuthor(t *testing.T) {
 	noFailure(t, m)
 	if got := s.git("log", "--format=%an"); got != "Ben\nt" {
 		t.Fatalf("authors: %q", got)
+	}
+}
+
+func TestChangesTree(t *testing.T) {
+	s := newSandbox(t)
+	s.commit("top.txt", "x\n", "first")
+	for _, p := range []string{"src/a.go", "src/b.go", "src/deep/c.go"} {
+		if err := os.MkdirAll(filepath.Join(s.dir, filepath.Dir(p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		s.write(p, p+"\n")
+	}
+	s.write("top.txt", "changed\n")
+	m := s.model()
+	m = press(m, "2", "`")
+	var got []string
+	for _, r := range m.(Model).changeRows() {
+		got = append(got, strings.Repeat(".", r.depth)+r.name)
+	}
+	if strings.Join(got, " ") != "src .deep ..c.go .a.go .b.go top.txt" {
+		t.Fatalf("rows: %v", got)
+	}
+	if !strings.Contains(view(m), "▾ src/") {
+		t.Fatal("the tree is not drawn")
+	}
+	// space on src/ stages everything in it.
+	m = press(m, "space")
+	noFailure(t, m)
+	if st := s.git("status", "--porcelain"); st != "A  src/a.go\nA  src/b.go\nA  src/deep/c.go\n M top.txt" {
+		t.Fatalf("status: %q", st)
+	}
+	if m.(Model).selectedDir() != "src" {
+		t.Fatalf("the selection left src/: %q", m.(Model).selectedDir())
+	}
+	// enter folds it; space unstages it all.
+	m = press(m, "enter")
+	if n := len(m.(Model).changeRows()); n != 2 {
+		t.Fatalf("%d rows folded", n)
+	}
+	m = press(m, "space")
+	noFailure(t, m)
+	if st := s.git("status", "--porcelain", "--untracked-files=all"); !strings.Contains(st, "?? src/a.go") {
+		t.Fatalf("status after unstaging: %q", st)
+	}
+	m = press(m, "`")
+	if m.(Model).tree || len(m.(Model).changeRows()) != 4 {
+		t.Fatal("` did not go back to the list")
 	}
 }

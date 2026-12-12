@@ -149,6 +149,8 @@ type Model struct {
 	diffOpt      repo.DiffOptions       // whitespace and context (ctrl+w, { })
 	fileFilter   fileFilter             // which changed files the Changes list shows (ctrl+b)
 	recentFirst  bool                   // branches and tags sorted by date, not name (s)
+	tree         bool                   // the Changes list as a tree (`)
+	collapsed    map[string]bool        // directories folded in the tree
 	running      string                 // the command running now
 	log          []logEntry
 	showLog      bool
@@ -377,17 +379,16 @@ func (m *Model) applyStatus(s statusMsg) {
 	if s.err != nil {
 		return
 	}
-	sel := m.selectedFile()
+	sel, dir := m.selectedFile(), m.selectedDir()
 	m.status = &s.st
 	files := m.files()
-	if sel != nil {
-		for i, f := range files {
-			if f.Path == sel.Path {
-				m.panes[tabChanges].cur.Pos = i
-			}
+	rows := m.changeRows()
+	for i, r := range rows {
+		if sel != nil && r.file >= 0 && files[r.file].Path == sel.Path || dir != "" && r.dir == dir {
+			m.panes[tabChanges].cur.Pos = i
 		}
 	}
-	m.panes[tabChanges].cur.Pos = min(m.panes[tabChanges].cur.Pos, max(0, len(files)-1))
+	m.panes[tabChanges].cur.Pos = min(m.panes[tabChanges].cur.Pos, max(0, len(rows)-1))
 	// Diffs are cached until the status says the file changed. The work
 	// tree can change without the status line changing (more edits to a
 	// modified file), so the selected file's diff is read again, and shown
