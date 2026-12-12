@@ -7,6 +7,9 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/arthurdaquinosilva/grove/internal/recent"
+	"github.com/arthurdaquinosilva/grove/internal/repo"
 )
 
 func TestWorktreeAddOpenRemove(t *testing.T) {
@@ -174,5 +177,46 @@ func TestPatchToNewCommitAndWorkTree(t *testing.T) {
 	noFailure(t, m)
 	if st := s.git("status", "--porcelain"); st != "D g.txt" && st != " D g.txt" {
 		t.Fatalf("status after the reverse apply: %q", st)
+	}
+}
+
+func TestRecentRepositories(t *testing.T) {
+	a, b := newSandbox(t), newSandbox(t)
+	a.commit("a", "a\n", "in a")
+	b.commit("b", "b\n", "in b")
+	file := filepath.Join(t.TempDir(), "recent")
+	recent.Add(file, b.dir)
+	src, info, err := repo.Open(a.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recent.Add(file, info.Root)
+	var m tea.Model = New(Options{Source: src, Interval: -1, Settle: -1, RecentFile: file})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = run(m, m.(Model).Init())
+	m = press(m, "ctrl+r")
+	if mn := m.(Model).menu; mn == nil || len(mn.items) != 1 {
+		t.Fatalf("menu: %+v", m.(Model).menu)
+	}
+	m = press(m, "1")
+	if m.(Model).info.Name != filepath.Base(b.dir) || m.(Model).commits[0].Subject != "in b" {
+		t.Fatalf("opened %+v", m.(Model).info)
+	}
+	if got := recent.Load(file); len(got) != 2 || !samePath(got[0], b.dir) {
+		t.Fatalf("list: %v", got)
+	}
+	// Outside a repository, ctrl+r still opens one.
+	m = New(Options{Interval: -1, Settle: -1, RecentFile: file})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	if !strings.Contains(view(m), "ctrl+r") {
+		t.Fatal("the not-a-repository card does not offer ctrl+r")
+	}
+	m = press(m, "ctrl+r")
+	if !strings.Contains(view(m), "Recent repositories") {
+		t.Fatal("no menu outside a repository")
+	}
+	m = press(m, "2")
+	if m.(Model).src == nil || m.(Model).commits[0].Subject != "in a" {
+		t.Fatal("did not open the repository")
 	}
 }

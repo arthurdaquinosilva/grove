@@ -13,6 +13,7 @@ import (
 	"github.com/arthurdaquinosilva/grove/internal/git"
 	"github.com/arthurdaquinosilva/grove/internal/graph"
 	"github.com/arthurdaquinosilva/grove/internal/plan"
+	"github.com/arthurdaquinosilva/grove/internal/recent"
 	"github.com/arthurdaquinosilva/grove/internal/repo"
 	"github.com/arthurdaquinosilva/tuikit/chrome"
 	"github.com/arthurdaquinosilva/tuikit/format"
@@ -59,6 +60,9 @@ type Options struct {
 	// Interval between checks for changes made outside grove; 2 s when
 	// zero, never when negative (tests).
 	Interval time.Duration
+	// RecentFile is where the repositories grove opened are listed, for
+	// ctrl+r; "" keeps no list (tests).
+	RecentFile string
 	// Settle is how long the selection must rest before its detail is
 	// read, so holding a key does not start a git command per row; 80 ms
 	// when zero, none when negative (tests).
@@ -89,7 +93,8 @@ type Model struct {
 	clock    func() time.Time
 	interval time.Duration
 	settle   time.Duration
-	moves    int // counts selection moves, to know when one has settled
+	recent   string // Options.RecentFile
+	moves    int    // counts selection moves, to know when one has settled
 
 	src     repo.Source
 	info    repo.Info
@@ -155,7 +160,7 @@ type Model struct {
 // New returns the initial model.
 func New(opts Options) Model {
 	m := Model{
-		version: opts.Version, clock: opts.Now, interval: opts.Interval, src: opts.Source,
+		version: opts.Version, clock: opts.Now, interval: opts.Interval, src: opts.Source, recent: opts.RecentFile,
 		details: map[string]*commitDetail{}, diffs: map[string]*fileDiff{}, learn: viewport.New(0, 0),
 		lost: map[string]bool{}, stashDetails: map[string]*commitDetail{}, changeDiffs: map[string]*changeDiff{},
 	}
@@ -540,10 +545,17 @@ func (m Model) noteText() string {
 // notRepo explains what grove needs when it was started outside a
 // repository.
 func (m Model) notRepo(w, h int) string {
+	if s, open := m.side(w, h); open {
+		return s // the recent repositories (ctrl+r)
+	}
 	inner := widget.CardInner(w)
 	body := []string{style.S.Big.Render("Not a repository"), ""}
 	body = append(body, wrap("grove shows a git repository: start it inside a work tree, or give it a path (grove ~/code/project). "+
 		"To look around first, grove --demo opens a made-up one.", inner, style.S.Subtle)...)
+	if len(recent.Load(m.recent)) > 0 {
+		body = append(body, "")
+		body = append(body, wrap("ctrl+r lists the repositories grove opened before.", inner, style.S.Subtle)...)
+	}
 	body = append(body, "")
 	body = append(body, wrap("git decides what a repository is: it walks up from the current directory looking for .git, "+
 		"and git rev-parse --show-toplevel says where it found one.", inner, style.S.Muted)...)

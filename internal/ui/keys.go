@@ -31,6 +31,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "ctrl+w", Desc: "diffs: ignore whitespace, or not"},
 		{Keys: "{ }", Desc: "diffs: less, more context"},
 		{Keys: "@", Desc: "command log: everything grove ran"},
+		{Keys: "ctrl+r", Desc: "switch to a recent repository"},
 		{Keys: ":", Desc: "run a shell command"},
 		{Keys: "ctrl+z", Desc: "suspend grove"},
 		{Keys: "?", Desc: "toggle this help"},
@@ -333,6 +334,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.learn, cmd = m.learn.Update(msg)
 		return m, cmd
 	}
+	if m.src == nil && k == "ctrl+r" {
+		return m.recentMenu()
+	}
 	if m.src == nil || !m.loaded {
 		return m, nil
 	}
@@ -386,6 +390,12 @@ func (m Model) universalKey(k string) (Model, tea.Cmd, bool) {
 			m, cmd = m.inProgressMenu()
 			return m, cmd, true
 		}
+	case "ctrl+r":
+		if m.tab == tabGraph && len(m.copied) > 0 {
+			return m, nil, false // clears the commits copied, as in lazygit
+		}
+		m, cmd = m.recentMenu()
+		return m, cmd, true
 	case "ctrl+w", "{", "}":
 		m, cmd = m.diffOption(k)
 		return m, cmd, true

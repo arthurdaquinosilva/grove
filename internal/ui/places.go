@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/arthurdaquinosilva/grove/internal/git"
+	"github.com/arthurdaquinosilva/grove/internal/recent"
 	"github.com/arthurdaquinosilva/grove/internal/repo"
 	"github.com/arthurdaquinosilva/tuikit/format"
 	"github.com/arthurdaquinosilva/tuikit/layout"
@@ -367,7 +368,14 @@ func (m Model) openRepo(dir string, sub bool) (Model, tea.Cmd) {
 	if m.busyNow() {
 		return m, nil
 	}
-	src, info, err := m.src.Open(dir)
+	var src repo.Source
+	var info repo.Info
+	var err error
+	if m.src == nil { // started outside a repository
+		src, info, err = repo.Open(dir)
+	} else {
+		src, info, err = m.src.Open(dir)
+	}
 	switch {
 	case errors.Is(err, repo.ErrDemo):
 		m.setNote("demo: grove would open "+repo.Clean(dir), false)
@@ -382,7 +390,30 @@ func (m Model) openRepo(dir string, sub bool) (Model, tea.Cmd) {
 	}
 	n, cmd := m.useSource(src, parents, tabGraph)
 	n.setNote("opened "+repo.Clean(info.Root), false)
+	_ = recent.Add(m.recent, info.Root)
 	return n, cmd
+}
+
+// recentMenu switches to a repository grove opened before (ctrl+r).
+func (m Model) recentMenu() (Model, tea.Cmd) {
+	var items []menuItem
+	for _, p := range recent.Load(m.recent) {
+		if m.src != nil && samePath(p, m.info.Root) {
+			continue
+		}
+		key := ""
+		if len(items) < 9 {
+			key = fmt.Sprint(len(items) + 1)
+		}
+		path := p
+		items = append(items, menuItem{widget.MenuItem{Key: key, Label: repo.Clean(filepath.Base(p)), Desc: repo.Clean(p)},
+			func(m Model) (Model, tea.Cmd) { return m.openRepo(path, false) }})
+	}
+	if len(items) == 0 {
+		m.setNote("no other repository yet: grove lists each one it opens", false)
+		return m, nil
+	}
+	return m.openMenu("Recent repositories", items...)
 }
 
 // back returns from a submodule to the repository it is in.
@@ -399,7 +430,7 @@ func (m Model) back() (Model, tea.Cmd) {
 // useSource starts over on src, keeping the size, the settings and the
 // command log.
 func (m Model) useSource(src repo.Source, parents []parentRepo, t tab) (Model, tea.Cmd) {
-	n := New(Options{Version: m.version, Source: src, Now: m.clock, Interval: m.interval, Settle: m.settle})
+	n := New(Options{Version: m.version, Source: src, Now: m.clock, Interval: m.interval, Settle: m.settle, RecentFile: m.recent})
 	n.log, n.parents, n.tab = m.log, parents, t
 	if t == tabBranches {
 		n.setBranchTab(subSubmodules)
