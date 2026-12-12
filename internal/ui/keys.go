@@ -83,6 +83,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "`", Desc: "in its files: a tree, or a list"},
 		{Keys: "ctrl+p", Desc: "the patch picked: remove, move, apply…"},
 		{Keys: "W", Desc: "compare others with it"},
+		{Keys: "B", Desc: "mark as a rebase's base: r moves only what is above"},
 	}},
 	{Title: "Branches", Items: []chrome.Binding{
 		{Keys: "space", Desc: "check out"},
@@ -388,6 +389,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case len(m.copied) > 0 && !p.focus && m.tab == tabGraph:
 			m.copied = nil
 			m.setNote("cleared the commits copied for cherry-picking", false)
+		case m.base != "" && !p.focus && m.tab == tabGraph:
+			m.base = ""
+			m.setNote("cleared the rebase base", false)
 		case m.compare != "" && !p.focus && m.tab == tabGraph:
 			m.compare = ""
 			m.setNote("stopped comparing", false)
@@ -583,6 +587,10 @@ func (m Model) listKey(k string) (tea.Model, tea.Cmd) {
 		if m.tab == tabGraph {
 			return m.markCompare()
 		}
+	case "B":
+		if m.tab == tabGraph {
+			return m.markBase()
+		}
 	case "v":
 		if m.tab == tabGraph {
 			if p.anchor >= 0 {
@@ -640,6 +648,9 @@ func (m Model) planKey(k string) (tea.Model, tea.Cmd) {
 	if k == "enter" && len(m.plan.run) > 0 && !m.plan.p.Noop {
 		pv := m.plan
 		m.plan = nil
+		if pv.base != "" {
+			m.base = "" // the base has served
+		}
 		return m.run(pv.note, pv.run...)
 	}
 	n := len(m.planLines(widget.CardInner(bw)))

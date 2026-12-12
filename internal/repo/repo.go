@@ -96,6 +96,10 @@ type Source interface {
 	// not compare changes (too long a history, or missing blobs) and may
 	// list some git would skip.
 	RebasePicks(ctx context.Context, upstream, head string) (picks []git.Commit, exact bool, err error)
+	// PatchIDs gives the commits q lists, merges left out, their patch-ids
+	// (git patch-id --stable): commits making the same change share one.
+	// A commit that changes nothing has none.
+	PatchIDs(ctx context.Context, q Query) (map[string]string, error)
 
 	// Pick works out what cherry-picking commit onto onto would give,
 	// without touching the work tree or index (it may write objects).

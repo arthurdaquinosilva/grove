@@ -223,6 +223,7 @@ type planView struct {
 	scroll  int
 	run     []repo.Command // what enter runs; none for a preview only
 	note    string         // what to say once it ran
+	base    string         // a rebase's marked base (B)
 }
 
 type planMsg struct {
@@ -234,6 +235,9 @@ type planMsg struct {
 func (m Model) loadPlan(op plan.Op, t plan.Target) tea.Cmd {
 	src := m.src
 	in := plan.Input{Head: m.info.Head, Branch: m.info.Branch, Refs: m.allRefs(), Target: t}
+	if m.plan != nil && op == plan.Rebase {
+		in.Base = m.plan.base
+	}
 	if m.plan != nil {
 		for _, c := range m.plan.run {
 			for _, a := range c.Args {

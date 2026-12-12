@@ -209,6 +209,7 @@ func FuzzParsers(f *testing.F) {
 		ParseGitlinks(b)
 		ParseSubmoduleConfig(b)
 		ParseBlameCommits(b)
+		ParsePatchIDs(b)
 		lines := strings.Split(string(b), "\n")
 		for _, c := range ParseConflicts(lines) {
 			Resolve(lines, c, "both")

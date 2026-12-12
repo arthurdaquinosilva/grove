@@ -534,6 +534,22 @@ func (d *Demo) RebasePicks(ctx context.Context, upstream, head string) ([]git.Co
 	return out, true, nil
 }
 
+// PatchIDs implements Source: the demo's commits each make their own
+// change, so each has its own id.
+func (d *Demo) PatchIDs(ctx context.Context, q Query) (map[string]string, error) {
+	cs, err := d.RevList(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, c := range cs {
+		if len(c.Parents) <= 1 {
+			out[c.ID] = "patch-" + c.ID
+		}
+	}
+	return out, nil
+}
+
 // Pick implements Source: the demo's commits each change their own files,
 // so a pick is empty only when onto already contains the commit.
 func (d *Demo) Pick(_ context.Context, onto, commit string) (Pick, error) {

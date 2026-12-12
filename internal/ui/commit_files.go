@@ -489,6 +489,24 @@ func (m Model) loadCompare(from, to string) tea.Cmd {
 
 // markCompare is lazygit's diffing mode (W): the commit marked is what
 // enter compares others against, until W on it again or esc.
+// markBase marks the selected commit as the base of the next rebase, as
+// lazygit's B: rebasing onto a branch (r in Branches) then replays only the
+// commits above it, git rebase --onto <branch> <base>.
+func (m Model) markBase() (Model, tea.Cmd) {
+	id := m.selectedCommitID()
+	switch {
+	case id == "":
+		return m, nil
+	case m.base == id:
+		m.base = ""
+		m.setNote("cleared the rebase base", false)
+	default:
+		m.base = id
+		m.setNote("rebase base: "+git.Short(id)+" · r on a branch (Branches) moves only the commits above it onto it · B or esc clears", false)
+	}
+	return m, nil
+}
+
 func (m Model) markCompare() (Model, tea.Cmd) {
 	id := m.selectedCommitID()
 	switch {

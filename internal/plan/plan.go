@@ -47,6 +47,9 @@ type Input struct {
 	// AutoStash is set when the rebase is run with --autostash, which
 	// stashes uncommitted changes first and restores them after.
 	AutoStash bool
+	// Base, for a rebase, is the commit marked as its base: only the
+	// commits above it are replayed, as git rebase --onto <target> <base>.
+	Base string
 }
 
 // Node is one commit of a before or after graph.
@@ -269,6 +272,9 @@ func (p *Plan) reset(ctx context.Context, src repo.Source, in Input) error {
 }
 
 func (p *Plan) rebase(ctx context.Context, src repo.Source, in Input) error {
+	if in.Base != "" {
+		return p.rebaseOnto(ctx, src, in)
+	}
 	t := in.Target
 	who := in.where()
 	p.Title = fmt.Sprintf("Rebase %s onto %s", who, t.Name)
@@ -319,29 +325,16 @@ func (p *Plan) rebase(ctx context.Context, src repo.Source, in Input) error {
 	if !exact {
 		p.Warn = append(p.Warn, fmt.Sprintf("grove did not compare these commits' changes with the %s ones (too many to diff quickly, or a partial clone without the files): git may skip some whose change %s already has.", t.Name, t.Name))
 	}
+	news, tip, kept := replay(picks, t.Commit)
 	var except []string
 	if in.Branch != "" {
 		except = []string{"refs/heads/" + in.Branch}
 	}
-	if p.Lost, err = src.RevList(ctx, repo.Query{Include: []string{in.Head}, Exclude: append(others(in.Refs, except...), t.Commit)}); err != nil {
+	if p.Lost, err = src.RevList(ctx, repo.Query{Include: []string{in.Head}, Exclude: append(others(in.Refs, except...), kept)}); err != nil {
 		return err
-	}
-	// The copies, newest first, each on the one before, the first on the
-	// target.
-	parent := t.Commit
-	var news []Node
-	for i, c := range picks {
-		n := Node{Commit: c, New: true}
-		n.ID, n.Parents = NewID(i+1), []string{parent}
-		parent = n.ID
-		news = append([]Node{n}, news...)
 	}
 	p.Created = len(news)
 	p.After = append(news, clone(p.Before)...)
-	tip := t.Commit
-	if len(news) > 0 {
-		tip = news[0].ID
-	}
 	move(p.After, in.Branch, tip, true)
 	markLost(p.After, p.Lost)
 	p.Summary = []string{
@@ -377,6 +370,178 @@ func (p *Plan) rebase(ctx context.Context, src repo.Source, in Input) error {
 		p.Warn = append(p.Warn, fmt.Sprintf("%s already has some of these commits: after the rebase, pushing needs --force-with-lease, which rewrites the remote's history for everyone.", pushed))
 	}
 	return nil
+}
+
+// rebaseOnto is git rebase --onto <target> <base>: the commits above base
+// (base..HEAD, merges left out) are replayed on the target, and the branch
+// moves to the last copy. Those the target already has, itself or as the
+// same change, become empty and are dropped.
+func (p *Plan) rebaseOnto(ctx context.Context, src repo.Source, in Input) error {
+	t := in.Target
+	who := in.where()
+	b := git.Short(in.Base)
+	if s, err := src.Abbrev(ctx, in.Base); err == nil {
+		b = s
+	}
+	p.Title = fmt.Sprintf("Rebase %s's commits above %s onto %s", who, git.Short(in.Base), t.Name)
+	p.Command = "git rebase --onto " + shellArg(t.Name) + " " + b
+	if in.AutoStash {
+		p.Command = "git rebase --autostash --onto " + shellArg(t.Name) + " " + b
+	}
+	if mb, err := src.MergeBase(ctx, in.Base, in.Head); err != nil {
+		return err
+	} else if mb != in.Base {
+		return fmt.Errorf("the commit marked as the base, %s, is not in %s's history: mark one of its commits (B in the Graph)", git.Short(in.Base), who)
+	}
+	// The graph reaches down to the base, or to where the target and HEAD
+	// meet if that is lower.
+	bottom, err := src.MergeBase(ctx, in.Head, t.Commit)
+	if err != nil {
+		return err
+	}
+	if bottom != "" {
+		if mb, err := src.MergeBase(ctx, in.Base, bottom); err == nil && mb == in.Base {
+			bottom = in.Base
+		}
+	}
+	refs := labels(in.Refs)
+	if p.Before, err = graph(ctx, src, []string{in.Head, t.Commit}, bottom, refs, in.Head); err != nil {
+		return err
+	}
+	// git says "up to date" when the base is the target and the history
+	// above it is linear: there is nothing to move.
+	if in.Base == t.Commit {
+		since, err := src.RevList(ctx, repo.Query{Include: []string{in.Head}, Exclude: []string{t.Commit}})
+		if err != nil {
+			return err
+		}
+		linear := true
+		for _, c := range since {
+			linear = linear && len(c.Parents) <= 1
+		}
+		if linear {
+			p.Noop = true
+			p.After = clone(p.Before)
+			p.Summary = []string{fmt.Sprintf("The base is %s itself: the commits above it are on it already, so git says \"Current branch is up to date\".", t.Name)}
+			return nil
+		}
+	}
+	above, _, err := src.RebasePicks(ctx, in.Base, in.Head)
+	if err != nil {
+		return err
+	}
+	picks, exact, err := lacking(ctx, src, above, t.Commit, in.Base, in.Head)
+	if err != nil {
+		return err
+	}
+	if !exact {
+		p.Warn = append(p.Warn, fmt.Sprintf("grove did not compare these commits' changes with the %s ones (too many to diff quickly, or a partial clone without the files): git may drop some whose change %s already has.", t.Name, t.Name))
+	}
+	news, tip, kept := replay(picks, t.Commit)
+	var except []string
+	if in.Branch != "" {
+		except = []string{"refs/heads/" + in.Branch}
+	}
+	if p.Lost, err = src.RevList(ctx, repo.Query{Include: []string{in.Head}, Exclude: append(others(in.Refs, except...), kept)}); err != nil {
+		return err
+	}
+	p.Created = len(news)
+	p.After = append(news, clone(p.Before)...)
+	move(p.After, in.Branch, tip, true)
+	markLost(p.After, p.Lost)
+	if len(picks) == 0 {
+		p.Summary = []string{fmt.Sprintf("Nothing above %s needs replaying (%s has every change in it), so %s simply moves to %s.", git.Short(in.Base), t.Name, who, git.Short(t.Commit))}
+	} else {
+		p.Summary = []string{fmt.Sprintf("git replays the %s above %s (the base you marked) on top of %s, oldest first. Each copy has the same changes and message but a new parent, so a new id.",
+			commits(len(picks)), git.Short(in.Base), t.Name)}
+	}
+	if dropped := len(above) - len(picks); dropped > 0 {
+		verb := "are"
+		if dropped == 1 {
+			verb = "is"
+		}
+		p.Summary = append(p.Summary, fmt.Sprintf("%s above the base %s dropped: %s already has them, as commits or as the same change, so replaying them would change nothing.",
+			capital(commits(dropped)), verb, t.Name))
+	}
+	if len(p.Lost) > 0 {
+		at := git.Short(tip)
+		if len(news) > 0 {
+			at = "the last copy"
+		}
+		p.Summary = append(p.Summary, fmt.Sprintf("%s then points at %s, and the base and the commits below it that %s lacks are left behind. The originals stay in the object store, but %s. %s",
+			who, at, t.Name, unreached(len(p.Lost)), reflogNote))
+	}
+	switch {
+	case in.Dirty > 0 && in.AutoStash:
+		p.Summary = append(p.Summary, fmt.Sprintf("The uncommitted changes in %s are stashed first and applied again after (--autostash); if they conflict with the new base, git keeps them in the stash.", files(in.Dirty)))
+	case in.Dirty > 0:
+		p.Warn = append(p.Warn, fmt.Sprintf("git refuses to start a rebase with uncommitted changes in %s: commit or stash them first (or set rebase.autoStash).", files(in.Dirty)))
+	}
+	if pushed := upstreamHas(in, p.Lost); pushed != "" {
+		p.Warn = append(p.Warn, fmt.Sprintf("%s already has some of these commits: after the rebase, pushing needs --force-with-lease, which rewrites the remote's history for everyone.", pushed))
+	}
+	return nil
+}
+
+// patchMax is the most commits lacking compares changes with.
+const patchMax = 2000
+
+// lacking is those of above (oldest first) that a rebase onto target
+// keeps: git drops a commit the target has, and one that becomes empty
+// there because the target has the same change. The target's commits that
+// base lacks are the ones that could have it. exact is false when there
+// were too many of them to compare.
+func lacking(ctx context.Context, src repo.Source, above []git.Commit, target, base, head string) ([]git.Commit, bool, error) {
+	notIn, err := src.RevList(ctx, repo.Query{Include: []string{head}, Exclude: []string{target}})
+	if err != nil {
+		return nil, false, err
+	}
+	fresh := map[string]bool{}
+	for _, c := range notIn {
+		fresh[c.ID] = true
+	}
+	theirs, err := src.PatchIDs(ctx, repo.Query{Include: []string{target}, Exclude: []string{base}, Max: patchMax + 1})
+	if err != nil {
+		return nil, false, err
+	}
+	exact := len(theirs) <= patchMax
+	has := map[string]bool{}
+	var ours map[string]string
+	if exact {
+		for _, id := range theirs {
+			has[id] = true
+		}
+		if ours, err = src.PatchIDs(ctx, repo.Query{Include: []string{head}, Exclude: []string{base}}); err != nil {
+			return nil, false, err
+		}
+	}
+	var out []git.Commit
+	for _, c := range above {
+		if pid, ok := ours[c.ID]; fresh[c.ID] && !(ok && has[pid]) {
+			out = append(out, c)
+		}
+	}
+	return out, exact, nil
+}
+
+// replay is what a rebase makes of picks on onto: the copies, newest
+// first; the commit the branch ends on; and the last commit it keeps as it
+// is. git does not copy a pick whose parent is already where the copies
+// go: it moves over it, so the commit keeps its id, until the first that
+// needs a new parent.
+func replay(picks []git.Commit, onto string) (news []Node, tip, kept string) {
+	tip, kept = onto, onto
+	for _, c := range picks {
+		if len(news) == 0 && len(c.Parents) == 1 && c.Parents[0] == tip {
+			tip, kept = c.ID, c.ID
+			continue
+		}
+		n := Node{Commit: c, New: true}
+		n.ID, n.Parents = NewID(len(news)+1), []string{tip}
+		tip = n.ID
+		news = append([]Node{n}, news...)
+	}
+	return news, tip, kept
 }
 
 // upstreamHas names the current branch's upstream if it reaches any of

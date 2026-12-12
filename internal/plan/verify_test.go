@@ -172,10 +172,15 @@ func TestPreviewsMatchGit(t *testing.T) {
 		n = v
 	}
 	ctx := context.Background()
-	checked := map[Op]int{}
+	checked := map[string]int{}
+	// onto stands for a rebase with a marked base: git rebase --onto.
+	const onto = Op(-1)
 	for seed := int64(1); seed <= int64(n); seed++ {
-		for _, op := range []Op{Reset, Rebase, CherryPick, ForcePush} {
-			s, origin := randomRepo(t, seed*10+int64(op))
+		for _, op := range []Op{Reset, Rebase, CherryPick, ForcePush, onto} {
+			s, origin := randomRepo(t, seed*10+int64(op)+5)
+			if op != onto {
+				s, origin = randomRepo(t, seed*10+int64(op))
+			}
 			r := rand.New(rand.NewSource(seed))
 			refs := strings.Fields(s.must("for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/tags", "refs/remotes"))
 			target := refs[r.Intn(len(refs))]
@@ -183,7 +188,20 @@ func TestPreviewsMatchGit(t *testing.T) {
 				target = ""
 			}
 			g, in := input(t, s, target)
-			name := fmt.Sprintf("seed %d %s %s on %s", seed, op, target, in.Branch)
+			opName := "rebase --onto"
+			if op != onto {
+				opName = op.String()
+			}
+			if op == onto {
+				// The base: a commit of HEAD's history, at random.
+				hist := strings.Fields(s.must("rev-list", "HEAD"))
+				in.Base = hist[r.Intn(len(hist))]
+			}
+			name := fmt.Sprintf("seed %d %s %s on %s", seed, opName, target, in.Branch)
+			if op == onto {
+				name += " above " + git.Short(in.Base)
+				op = Rebase
+			}
 			p, err := Make(ctx, g, op, in)
 			if err != nil {
 				continue // a preview that refuses (no upstream, no shared history) runs nothing
@@ -193,7 +211,11 @@ func TestPreviewsMatchGit(t *testing.T) {
 			case Reset:
 				s.must("reset", "-q", "--hard", target)
 			case Rebase:
-				if out, err := s.git("rebase", target); err != nil {
+				args := []string{"rebase", target}
+				if in.Base != "" {
+					args = []string{"rebase", "--onto", target, in.Base}
+				}
+				if out, err := s.git(args...); err != nil {
 					s.git("rebase", "--abort")
 					t.Fatalf("%s: rebase failed, though replays cannot conflict: %s", name, out)
 				}
@@ -212,10 +234,10 @@ func TestPreviewsMatchGit(t *testing.T) {
 				if got := ids(p.Lost); fmt.Sprint(got) != fmt.Sprint(lost) {
 					t.Errorf("%s: the remote lost %v, the preview said %v", name, lost, got)
 				}
-				checked[op]++
+				checked[opName]++
 				continue
 			}
-			checked[op]++
+			checked[opName]++
 			head := s.must("rev-parse", "HEAD")
 			if want := unreachable(s, old); fmt.Sprint(ids(p.Lost)) != fmt.Sprint(want) {
 				t.Errorf("%s: git left %v unreachable, the preview said %v", name, want, ids(p.Lost))
@@ -247,7 +269,7 @@ func TestPreviewsMatchGit(t *testing.T) {
 		}
 	}
 	t.Logf("checked against git: %v", checked)
-	for _, op := range []Op{Reset, Rebase, CherryPick, ForcePush} {
+	for _, op := range []string{"reset --hard", "rebase", "cherry-pick", "force-push", "rebase --onto"} {
 		if checked[op] == 0 {
 			t.Errorf("no %s was checked: widen the random repositories", op)
 		}

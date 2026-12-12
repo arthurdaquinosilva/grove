@@ -374,6 +374,30 @@ func (g *Git) RebasePicks(ctx context.Context, upstream, head string) ([]git.Com
 	return cs, false, err
 }
 
+// PatchIDs implements Source: git log -p piped through git patch-id.
+func (g *Git) PatchIDs(ctx context.Context, q Query) (map[string]string, error) {
+	var in strings.Builder
+	for _, id := range q.Include {
+		in.WriteString(id + "\n")
+	}
+	for _, id := range q.Exclude {
+		in.WriteString("^" + id + "\n")
+	}
+	args := []string{"log", "--no-merges", "--ignore-missing", "--stdin", "-p", "--no-ext-diff", "--no-textconv", "--format=commit %H"}
+	if q.Max > 0 {
+		args = append(args, fmt.Sprintf("--max-count=%d", q.Max))
+	}
+	patches, err := g.r.Run(ctx, []byte(in.String()), args...)
+	if err != nil {
+		return nil, err
+	}
+	out, err := g.r.Run(ctx, patches, "patch-id", "--stable")
+	if err != nil {
+		return nil, err
+	}
+	return git.ParsePatchIDs(out), nil
+}
+
 // Pick implements Source with `git merge-tree --merge-base=<commit>^`
 // (git 2.40), the three-way merge cherry-pick does, computed in the object
 // store alone. It writes the result's tree objects, which gc removes.
