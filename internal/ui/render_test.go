@@ -448,3 +448,58 @@ func TestDetailWaitsForTheSelectionToSettle(t *testing.T) {
 		t.Error("the selected commit was not read")
 	}
 }
+
+// Clicks work as in lazygit: a file, the selected file again (its diff),
+// then a line of the diff.
+func TestClickFileThenDiffLine(t *testing.T) {
+	style.Set("mono")
+	defer style.Set("dark")
+	click := func(m tea.Model, x, y int) tea.Model {
+		m, cmd := m.Update(tea.MouseMsg{X: x, Y: y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+		return run(m, cmd)
+	}
+	find := func(m tea.Model, text string, right bool) (int, int) {
+		for y, l := range strings.Split(ansi.Strip(m.View()), "\n") {
+			x := strings.Index(l, text)
+			if right {
+				x = strings.LastIndex(l, text)
+			}
+			if x >= 0 && (!right || len([]rune(l[:x])) > 80) {
+				return len([]rune(l[:x])), y
+			}
+		}
+		t.Fatalf("no %q on screen:\n%s", text, m.View())
+		return 0, 0
+	}
+	m := press(demoModel(160, 48), "2")
+	x, y := find(m, "README.md", false)
+	m = click(m, x, y)
+	if f := m.(Model).selectedFile(); f == nil || f.Path != "README.md" || m.(Model).panes[tabChanges].focus {
+		t.Fatalf("first click: %+v", f)
+	}
+	m = click(m, x, y)
+	if !m.(Model).panes[tabChanges].focus {
+		t.Fatal("a click on the selected file should open its diff")
+	}
+	// Click the second changed line of the diff.
+	refs := m.(Model).lineRefs()
+	if len(refs) < 2 {
+		t.Fatalf("%d changed lines", len(refs))
+	}
+	lx, ly := find(m, "+See docs/deploy.md", true)
+	m = click(m, lx, ly)
+	mm := m.(Model)
+	if !mm.lineMode || mm.line >= len(refs) {
+		t.Fatalf("line %d of %d", mm.line, len(refs))
+	}
+	r := refs[mm.line]
+	if l := mm.diffs["README.md"].unstaged.Hunks[r.hunk].Lines[r.idx]; l != "+See docs/deploy.md to run it under systemd." {
+		t.Errorf("selected %q, want the clicked + line", l)
+	}
+	// A click on another file in the list leaves the diff for it.
+	x, y = find(m, "notes.txt", false)
+	m = click(m, x, y)
+	if f := m.(Model).selectedFile(); f == nil || f.Path != "notes.txt" || m.(Model).panes[tabChanges].focus {
+		t.Errorf("click on another file: %+v", f)
+	}
+}

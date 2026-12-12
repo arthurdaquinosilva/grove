@@ -524,23 +524,89 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.listKey(key)
 	case tea.MouseButtonLeft:
-		if msg.Action != tea.MouseActionPress || m.plan != nil || m.panes[m.tab].focus || m.menu != nil {
+		if msg.Action != tea.MouseActionPress || m.plan != nil || m.menu != nil || m.failure != nil || m.showLog {
 			return m, nil
 		}
-		y0, x0, x1 := m.tableGeometry()
-		p := &m.panes[m.tab]
-		if msg.X < x0 || msg.X >= x1 || msg.Y < y0 || msg.Y >= y0+m.listRows() {
-			return m, nil
-		}
-		cur := p.cur
-		cur.Scroll(m.listLen(), m.listRows())
-		if i := cur.Offset + msg.Y - y0; i < m.listLen() {
-			p.cur.Pos = i
-			p.cur.Scroll(m.listLen(), m.listRows())
-			p.scroll, m.hunk, m.line = 0, 0, 0
-		}
-		m.moves++
-		return m, m.settled()
+		return m.click(msg.X, msg.Y)
 	}
 	return m, nil
+}
+
+// click acts as lazygit does: a click on a row selects it, a click on the
+// selected row opens its detail, and a click in the detail focuses it, on
+// the clicked line of a diff.
+func (m Model) click(x, y int) (tea.Model, tea.Cmd) {
+	bw, _ := m.bodySize()
+	y0, x0, x1 := m.tableGeometry()
+	p := &m.panes[m.tab]
+	wide := bw >= sideBySide
+	if (wide && x >= x1) || (!wide && p.focus) {
+		return m.clickDetail(y)
+	}
+	if !wide && p.focus || x < x0 || x >= x1 || y < y0 || y >= y0+m.listRows() {
+		return m, nil
+	}
+	cur := p.cur
+	cur.Scroll(m.listLen(), m.listRows())
+	i := cur.Offset + y - y0
+	if i >= m.listLen() {
+		return m, nil
+	}
+	if i == p.cur.Pos {
+		if p.focus {
+			return m, nil
+		}
+		return m.listKey("enter")
+	}
+	p.focus, p.anchor = false, -1
+	p.cur.Pos = i
+	p.cur.Scroll(m.listLen(), m.listRows())
+	p.scroll, m.hunk, m.line, m.conflict = 0, 0, 0, 0
+	m.moves++
+	return m, m.settled()
+}
+
+// clickDetail focuses the detail and, in a diff in Changes, selects the
+// clicked line (or conflict).
+func (m Model) clickDetail(y int) (tea.Model, tea.Cmd) {
+	p := &m.panes[m.tab]
+	var cmd tea.Cmd
+	if !p.focus {
+		var tm tea.Model
+		tm, cmd = m.listKey("enter")
+		m = tm.(Model)
+		p = &m.panes[m.tab]
+	}
+	if !p.focus || m.tab != tabChanges {
+		return m, cmd
+	}
+	// The card's top border and padding row come before its first line.
+	row := clampScroll(p.scroll, len(m.detailLines()), m.detailRows()) + y - (chrome.Top + 2)
+	if row < 0 {
+		return m, cmd
+	}
+	bw, _ := m.bodySize()
+	_, hunkRows, rows := m.fileLines(widget.CardInner(detailWidth(bw)))
+	if f := m.selectedFile(); f != nil && f.Conflicted() {
+		for i, r := range rows {
+			if row >= r {
+				m.conflict = i
+			}
+		}
+		return m, cmd
+	}
+	for i, r := range rows {
+		if r == row {
+			m.lineMode, m.line, p.anchor = true, i, -1
+			return m, cmd
+		}
+	}
+	if !m.lineMode {
+		for i, r := range hunkRows {
+			if row >= r {
+				m.hunk = i
+			}
+		}
+	}
+	return m, cmd
 }
