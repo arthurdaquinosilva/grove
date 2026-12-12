@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
 ### Added
 - Interactive rebase mode (`i` in the Graph): plan a step for each commit down to the selected one (pick, squash,
   fixup, drop, edit, reword) and their order, see the to-do list git will get, and run it all as one rebase.
@@ -91,7 +93,8 @@ The first version.
   rebase to-do lists name commits by full id and keep each subject to one line, so a commit message cannot add
   steps to a rebase.
 
-[Unreleased]: https://github.com/arthurdaquinosilva/grove/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/arthurdaquinosilva/grove/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/arthurdaquinosilva/grove/releases/tag/v0.1.0
