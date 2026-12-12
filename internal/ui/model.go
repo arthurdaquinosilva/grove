@@ -134,6 +134,9 @@ type Model struct {
 	line         int                    // the selected line in the Changes detail, for line staging
 	lineMode     bool                   // the Changes detail selects lines, not hunks
 	conflict     int                    // the selected conflict in a conflicted file
+	search       *searchState           // the last search (/), while it lasts
+	filter       repo.Filter            // what the graph is narrowed to (ctrl+s)
+	compare      string                 // the commit marked with W, to diff others against
 	running      string                 // the command running now
 	log          []logEntry
 	showLog      bool
@@ -227,6 +230,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case repoMsg:
 		m.busy = false
+		if msg.filter != m.filter {
+			// Read before the filter changed: read again.
+			m.busy = true
+			return m, m.startReload()
+		}
 		m.apply(msg)
 		return m, m.ensure()
 	case statusMsg:
@@ -377,6 +385,13 @@ func (m *Model) applyStatus(s statusMsg) {
 // ensure starts loading whatever the current screen needs and lacks.
 func (m Model) ensure() tea.Cmd {
 	if m.src == nil || !m.loaded {
+		return nil
+	}
+	if f := m.cfiles[m.tab]; f.open && f.from != "" {
+		if key := compareKey(f.from, f.id); m.details[key] == nil {
+			m.details[key] = &commitDetail{loading: true}
+			return m.loadCompare(f.from, f.id)
+		}
 		return nil
 	}
 	switch m.tab {

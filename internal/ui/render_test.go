@@ -31,6 +31,10 @@ func key(k string) tea.KeyMsg {
 		return tea.KeyMsg{Type: tea.KeyUp}
 	case "space":
 		return tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}}
+	case "ctrl+s":
+		return tea.KeyMsg{Type: tea.KeyCtrlS}
+	case "ctrl+p":
+		return tea.KeyMsg{Type: tea.KeyCtrlP}
 	}
 	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
 }
@@ -64,6 +68,9 @@ func run(m tea.Model, cmd tea.Cmd) tea.Model {
 	}
 	return m
 }
+
+// view is the frame as plain text.
+func view(m tea.Model) string { return ansi.Strip(m.View()) }
 
 func clock() time.Time { return repo.DemoNow() }
 

@@ -37,6 +37,15 @@ type Query struct {
 	Max              int // 0 for no limit
 }
 
+// Filter narrows the graph to the commits that touched Path or whose
+// author name or email contains Author (any case); zero lets all through.
+type Filter struct {
+	Path, Author string
+}
+
+// Empty reports whether f lets every commit through.
+func (f Filter) Empty() bool { return f.Path == "" && f.Author == "" }
+
 // Pick is the outcome of applying one commit's change on top of another.
 type Pick struct {
 	Empty     bool     // the change is already there: git would stop with an empty commit
@@ -52,8 +61,9 @@ type Source interface {
 	Stamp() string
 
 	// Log lists up to max commits reachable from any ref or HEAD, children
-	// before parents.
-	Log(ctx context.Context, max int) ([]git.Commit, error)
+	// before parents; only those f lets through, with their parents
+	// rewritten to the nearest ones it lets through, as git log does.
+	Log(ctx context.Context, max int, f Filter) ([]git.Commit, error)
 	Refs(ctx context.Context) ([]git.Ref, error)
 	Reflog(ctx context.Context, max int) ([]git.ReflogEntry, error)
 	// Unreachable returns which of ids no ref or HEAD reaches: those only

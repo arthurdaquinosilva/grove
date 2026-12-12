@@ -23,6 +23,7 @@ type commitFiles struct {
 	open   bool
 	id     string // the commit
 	stash  bool   // a stash entry: its detail is in stashDetails
+	from   string // compared against this commit (W), not the parent
 	label  string // "a1b2c3d Add a rate limiter", "stash@{0}"
 	cur    widget.Cursor
 	focus  bool // the diff is focused
@@ -56,6 +57,10 @@ func (m Model) openFiles() (tea.Model, tea.Cmd) {
 		if c, ok := m.index[id]; ok {
 			f.label += " " + m.commits[c].Subject
 		}
+		if m.compare != "" && m.compare != id {
+			f.from = m.compare
+			f.label = git.Short(m.compare) + " → " + git.Short(id)
+		}
 	case tabReflog:
 		e := m.selectedReflog()
 		if e == nil {
@@ -81,8 +86,11 @@ func (m Model) openFiles() (tea.Model, tea.Cmd) {
 func (m Model) filesDetail() (*commitDetail, []git.Change) {
 	f := m.cfiles[m.tab]
 	d := m.details[f.id]
-	if f.stash {
+	switch {
+	case f.stash:
 		d = m.stashDetails[f.id]
+	case f.from != "":
+		d = m.details[compareKey(f.from, f.id)]
 	}
 	if d == nil || d.loading {
 		return d, nil
@@ -145,6 +153,9 @@ func (m Model) viewFiles(w, h int) string {
 			return paint(path, sel, style.S.Text.Render)
 		}
 		empty := "No files changed."
+		if f.from != "" {
+			empty = "No files differ: both commits have the same tree."
+		}
 		if d, _ := m.filesDetail(); d == nil || d.loading {
 			empty = "reading the commit …"
 		} else if d.err != nil {
@@ -155,6 +166,9 @@ func (m Model) viewFiles(w, h int) string {
 	}
 	diff := func(w, h int, focused bool) string {
 		title := "Diff"
+		if f.from != "" {
+			title = "Compare"
+		}
 		if ch, _ := m.selectedChange(); ch != nil {
 			title = format.Truncate(repo.Clean(ch.Path), max(0, w-8))
 		}
@@ -244,6 +258,10 @@ func (m Model) commitFilesKey(k string) (tea.Model, tea.Cmd) {
 		}
 	case "left", "h":
 		f.open = false
+	case "ctrl+s":
+		if m.tab == tabGraph {
+			return m.filterMenu()
+		}
 	case "y":
 		if ch != nil {
 			return m.copyText("the path", ch.Path)
@@ -332,4 +350,37 @@ func (m Model) filesHints() []string {
 		return append([]string{h("↑↓", "scroll"), h("esc", "files")}, end...)
 	}
 	return append([]string{h("↑↓", "file"), h("enter", "diff"), h("c", "check out file"), h("e", "edit"), h("esc", "back")}, end...)
+}
+
+// compareKey is where a comparison's detail is kept in details.
+func compareKey(from, to string) string { return "compare:" + from + ".." + to }
+
+// loadCompare lists the files that differ between two commits, as git
+// diff from to does.
+func (m Model) loadCompare(from, to string) tea.Cmd {
+	src := m.src
+	return func() tea.Msg {
+		c, cancel := ctx()
+		defer cancel()
+		d := &commitDetail{against: from}
+		d.changes, d.err = src.Changes(c, from, to)
+		return detailMsg{id: compareKey(from, to), d: d}
+	}
+}
+
+// markCompare is lazygit's diffing mode (W): the commit marked is what
+// enter compares others against, until W on it again or esc.
+func (m Model) markCompare() (Model, tea.Cmd) {
+	id := m.selectedCommitID()
+	switch {
+	case id == "":
+		return m, nil
+	case m.compare == id:
+		m.compare = ""
+		m.setNote("stopped comparing", false)
+	default:
+		m.compare = id
+		m.setNote("comparing against "+git.Short(id)+": enter on another commit lists what differs · W or esc stops", false)
+	}
+	return m, nil
 }

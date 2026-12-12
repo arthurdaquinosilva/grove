@@ -65,6 +65,9 @@ func (m Model) graphTable(w, h int) string {
 			if labels != "" {
 				labels += " "
 			}
+			if cm.ID == m.compare {
+				labels = paint("⇔ compare", sel, style.FG(colMod()).Bold(true).Render) + " " + labels
+			}
 			if sel {
 				return labels + subject
 			}
@@ -85,8 +88,15 @@ func (m Model) graphTable(w, h int) string {
 	if m.info.Shallow {
 		info = style.FG(colTag()).Render("shallow clone")
 	}
-	t := widget.Table{Columns: cols, Rows: len(m.commits), Cell: cell, Cursor: m.panes[tabGraph].cur,
-		Empty: "No commits yet: the first git commit will appear here."}
+	empty := "No commits yet: the first git commit will appear here."
+	if m.compare != "" {
+		info = style.FG(colMod()).Render("⇔ ") + style.S.Subtle.Render("against "+git.Short(m.compare))
+	}
+	if !m.filter.Empty() {
+		info = style.FG(colMod()).Render("▼ ") + style.S.Subtle.Render(cut(repo.Clean(filterText(m.filter)), max(0, w/2)))
+		empty = "No commit matches the filter: ctrl+s changes it, esc removes it."
+	}
+	t := widget.Table{Columns: cols, Rows: len(m.commits), Cell: cell, Cursor: m.panes[tabGraph].cur, Empty: empty}
 	return t.Render("Graph", info, w, h, !m.panes[tabGraph].focus)
 }
 

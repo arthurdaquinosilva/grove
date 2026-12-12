@@ -48,7 +48,7 @@ func TestOpen(t *testing.T) {
 	}
 	// An empty repository has no history, refs or reflog, and no error.
 	ctx := context.Background()
-	if cs, err := g.Log(ctx, 10); err != nil || len(cs) != 0 {
+	if cs, err := g.Log(ctx, 10, Filter{}); err != nil || len(cs) != 0 {
 		t.Errorf("empty log: %v %v", cs, err)
 	}
 	if rs, err := g.Refs(ctx); err != nil || len(rs) != 0 {
@@ -115,7 +115,7 @@ func history(t *testing.T) (string, *Git) {
 func TestGitSource(t *testing.T) {
 	dir, g := history(t)
 	ctx := context.Background()
-	cs, err := g.Log(ctx, 100)
+	cs, err := g.Log(ctx, 100, Filter{})
 	if err != nil || len(cs) != 4 {
 		t.Fatalf("log: %d commits, %v", len(cs), err)
 	}
@@ -465,5 +465,53 @@ func TestPatchLines(t *testing.T) {
 	}
 	if d.PatchLines(0, map[int]bool{}, false) != "" {
 		t.Error("a patch with no chosen change")
+	}
+}
+
+// The graph filter is git log's own: by path, with parents rewritten so
+// the graph stays connected, and by author, as a plain string in any case.
+func TestLogFilter(t *testing.T) {
+	dir := t.TempDir()
+	run(t, dir, "init", "-q")
+	commit := func(file, author, msg string) {
+		write(t, dir, file, msg+"\n")
+		run(t, dir, "add", file)
+		run(t, dir, "-c", "user.name=x", "commit", "-q", "--author", author, "-m", msg)
+	}
+	commit("a", "Ana <ana@x.io>", "one")
+	commit("b", "Ben <ben@x.io>", "two")
+	commit("a", "Ben <ben@x.io>", "three")
+	commit("dir/c", "Ana <ana@x.io>", "four")
+	g, _, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	subjects := func(cs []git.Commit) string {
+		var s []string
+		for _, c := range cs {
+			s = append(s, c.Subject)
+		}
+		return strings.Join(s, ",")
+	}
+	cs, err := g.Log(ctx, 0, Filter{Path: "a"})
+	if err != nil || subjects(cs) != "three,one" {
+		t.Fatalf("path a: %s %v", subjects(cs), err)
+	}
+	if len(cs[0].Parents) != 1 || cs[0].Parents[0] != cs[1].ID {
+		t.Fatalf("parents not rewritten: %v", cs[0].Parents)
+	}
+	if cs, _ := g.Log(ctx, 0, Filter{Path: "dir"}); subjects(cs) != "four" {
+		t.Fatalf("directory: %s", subjects(cs))
+	}
+	if cs, _ := g.Log(ctx, 0, Filter{Author: "BEN@"}); subjects(cs) != "three,two" {
+		t.Fatalf("author: %s", subjects(cs))
+	}
+	// A regex character is taken literally.
+	if cs, _ := g.Log(ctx, 0, Filter{Author: "a.a"}); len(cs) != 0 {
+		t.Fatalf("author a.a matched %s", subjects(cs))
+	}
+	if cs, _ := g.Log(ctx, 0, Filter{Author: "ana", Path: "a"}); subjects(cs) != "one" {
+		t.Fatalf("both: %s", subjects(cs))
 	}
 }

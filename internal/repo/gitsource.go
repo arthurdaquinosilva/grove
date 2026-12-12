@@ -125,10 +125,21 @@ func (g *Git) Stamp() string {
 
 // Log implements Source. The stash is left out: its commits are an odd
 // shape (the index and work tree as two parents) and not history.
-func (g *Git) Log(ctx context.Context, max int) ([]git.Commit, error) {
+func (g *Git) Log(ctx context.Context, max int, f Filter) ([]git.Commit, error) {
 	args := []string{"log", "-z", "--format=" + git.LogFormat, "--topo-order", "--exclude=refs/stash", "--all"}
 	if max > 0 {
 		args = append(args, fmt.Sprintf("--max-count=%d", max))
+	}
+	if !f.Empty() {
+		// --parents rewrites each commit's parents to the nearest ones
+		// shown, so the graph stays connected.
+		args = append(args, "--parents")
+	}
+	if f.Author != "" {
+		args = append(args, "--fixed-strings", "--regexp-ignore-case", "--author="+f.Author)
+	}
+	if f.Path != "" {
+		args = append(args, "--", f.Path)
 	}
 	out, err := g.r.Run(ctx, nil, args...)
 	if err != nil {

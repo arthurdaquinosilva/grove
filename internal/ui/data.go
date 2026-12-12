@@ -29,6 +29,7 @@ type repoMsg struct {
 	lost    map[string]bool
 	stashes []git.ReflogEntry
 	remotes []git.RemoteConfig
+	filter  repo.Filter // what the graph was read with
 	err     error
 }
 
@@ -36,16 +37,16 @@ func (m Model) reload() tea.Cmd { return m.startReload() }
 
 // startReload reads history, refs and the reflog.
 func (m Model) startReload() tea.Cmd {
-	src := m.src
+	src, filter := m.src, m.filter
 	return func() tea.Msg {
 		c, cancel := ctx()
 		defer cancel()
-		var r repoMsg
+		r := repoMsg{filter: filter}
 		r.stamp = src.Stamp() // before reading, so a change while reading is seen next time
 		if r.info, r.err = src.Info(c); r.err != nil {
 			return r
 		}
-		if r.commits, r.err = src.Log(c, logMax); r.err != nil {
+		if r.commits, r.err = src.Log(c, logMax, filter); r.err != nil {
 			return r
 		}
 		if r.refs, r.err = src.Refs(c); r.err != nil {

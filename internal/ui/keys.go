@@ -3,6 +3,8 @@ package ui
 import (
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/arthurdaquinosilva/grove/internal/repo"
+
 	"github.com/arthurdaquinosilva/tuikit/chrome"
 	"github.com/arthurdaquinosilva/tuikit/widget"
 )
@@ -20,6 +22,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "enter", Desc: "a commit's files, then a file's diff"},
 		{Keys: "→ l", Desc: "into the detail"},
 		{Keys: "esc ← h", Desc: "back"},
+		{Keys: "/  n N", Desc: "search; next, previous match"},
 		{Keys: "[ ]", Desc: "previous, next sub-tab (Branches)"},
 		{Keys: "P  p  f", Desc: "push, pull, fetch"},
 		{Keys: "z  Z", Desc: "undo, redo (through the reflog)"},
@@ -69,6 +72,8 @@ var helpGroups = []chrome.Group{
 		{Keys: "n  T", Desc: "new branch, tag at it"},
 		{Keys: "b", Desc: "bisect…"},
 		{Keys: "y  o", Desc: "copy…; open in the browser"},
+		{Keys: "ctrl+s", Desc: "filter by path or author…"},
+		{Keys: "W", Desc: "compare: mark a commit, diff another against it"},
 	}},
 	{Title: "Branches", Items: []chrome.Binding{
 		{Keys: "space", Desc: "check out"},
@@ -98,6 +103,14 @@ var helpNote = []string{
 }
 
 func (m Model) hints() []string {
+	hs := m.baseHints()
+	if m.searching() != nil && m.plan == nil && m.menu == nil && m.failure == nil && !m.showLog && m.commit == nil {
+		hs = append([]string{chrome.Hint("n N", "next match"), chrome.Hint("esc", "end search")}, hs...)
+	}
+	return hs
+}
+
+func (m Model) baseHints() []string {
 	h := func(k, d string) string { return chrome.Hint(k, d) }
 	end := []string{h("?", "all keys"), h("q", "quit")}
 	if m.plan != nil {
@@ -272,12 +285,20 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.help = false
 		case m.plan != nil:
 			m.plan = nil
+		case m.searching() != nil:
+			m.search = nil
+			m.note = ""
 		case m.filesEsc():
 		case p.anchor >= 0:
 			p.anchor = -1
 		case len(m.copied) > 0 && !p.focus && m.tab == tabGraph:
 			m.copied = nil
 			m.setNote("cleared the commits copied for cherry-picking", false)
+		case m.compare != "" && !p.focus && m.tab == tabGraph:
+			m.compare = ""
+			m.setNote("stopped comparing", false)
+		case !m.filter.Empty() && !p.focus && m.tab == tabGraph:
+			return m.setFilter(repo.Filter{})
 		default:
 			p.focus = false
 		}
@@ -306,6 +327,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.planKey(k)
 	}
 	if mm, cmd, ok := m.universalKey(k); ok {
+		return mm, cmd
+	}
+	if mm, cmd, ok := m.searchKey(k); ok {
 		return mm, cmd
 	}
 	if m.filesOpen() {
@@ -370,7 +394,7 @@ func (m Model) universalKey(k string) (Model, tea.Cmd, bool) {
 }
 
 func (m Model) switchTab(t tab) (tea.Model, tea.Cmd) {
-	m.tab, m.help, m.plan, m.menu = t, false, nil, nil
+	m.tab, m.help, m.plan, m.menu, m.search = t, false, nil, nil, nil
 	var cmds []tea.Cmd
 	if t == tabChanges && !m.statusBusy && m.src != nil {
 		m.statusBusy = true
@@ -418,6 +442,14 @@ func (m Model) listKey(k string) (tea.Model, tea.Cmd) {
 			m.lineMode = true
 		}
 		return m, m.ensure()
+	case "ctrl+s":
+		if m.tab == tabGraph {
+			return m.filterMenu()
+		}
+	case "W":
+		if m.tab == tabGraph {
+			return m.markCompare()
+		}
 	case "v":
 		if m.tab == tabGraph {
 			if p.anchor >= 0 {

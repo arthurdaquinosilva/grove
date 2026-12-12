@@ -345,8 +345,81 @@ func (d *Demo) reach(ids []string) map[string]bool {
 }
 
 // Log implements Source.
-func (d *Demo) Log(ctx context.Context, max int) ([]git.Commit, error) {
-	return d.RevList(ctx, Query{Include: d.tips(), Max: max})
+func (d *Demo) Log(ctx context.Context, max int, f Filter) ([]git.Commit, error) {
+	all, err := d.RevList(ctx, Query{Include: d.tips()})
+	if err != nil || f.Empty() {
+		if max > 0 && len(all) > max {
+			all = all[:max]
+		}
+		return all, err
+	}
+	return filterLog(all, max, func(c git.Commit) bool {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if f.Author != "" && !strings.Contains(strings.ToLower(c.Author+" "+c.Email), strings.ToLower(f.Author)) {
+			return false
+		}
+		if f.Path == "" {
+			return true
+		}
+		for _, ch := range d.byID[c.ID].changes {
+			if ch.Path == f.Path || strings.HasPrefix(ch.Path, strings.TrimSuffix(f.Path, "/")+"/") {
+				return true
+			}
+		}
+		return false
+	}), nil
+}
+
+// filterLog keeps the commits keep lets through, newest first, with each
+// one's parents rewritten to the nearest kept ancestors, as git log
+// --parents does with a filter.
+func filterLog(all []git.Commit, max int, keep func(git.Commit) bool) []git.Commit {
+	byID := map[string]git.Commit{}
+	for _, c := range all {
+		byID[c.ID] = c
+	}
+	kept := map[string]bool{}
+	for _, c := range all {
+		kept[c.ID] = keep(c)
+	}
+	memo := map[string][]string{}
+	var nearest func(id string) []string
+	nearest = func(id string) []string {
+		if r, ok := memo[id]; ok {
+			return r
+		}
+		memo[id] = nil
+		var out []string
+		seen := map[string]bool{}
+		for _, p := range byID[id].Parents {
+			for _, q := range func() []string {
+				if kept[p] {
+					return []string{p}
+				}
+				return nearest(p)
+			}() {
+				if !seen[q] {
+					seen[q] = true
+					out = append(out, q)
+				}
+			}
+		}
+		memo[id] = out
+		return out
+	}
+	var out []git.Commit
+	for _, c := range all {
+		if !kept[c.ID] {
+			continue
+		}
+		c.Parents = nearest(c.ID)
+		out = append(out, c)
+		if max > 0 && len(out) == max {
+			break
+		}
+	}
+	return out
 }
 
 // Refs implements Source.
@@ -529,14 +602,45 @@ func (d *Demo) Tree(_ context.Context, id string) ([]git.TreeEntry, error) {
 	return out, nil
 }
 
-// Changes implements Source for a commit against its first parent.
+// Changes implements Source: a commit against its first parent, or for
+// any other from, every file the commits between them touched.
 func (d *Demo) Changes(_ context.Context, from, to string) ([]git.Change, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if c, ok := d.byID[to]; ok {
+	c, ok := d.byID[to]
+	if !ok {
+		return nil, fmt.Errorf("commit %s not found", git.Short(to))
+	}
+	if from == "" || len(c.Parents) > 0 && c.Parents[0] == from {
 		return c.changes, nil
 	}
-	return nil, fmt.Errorf("commit %s not found", git.Short(to))
+	if _, ok := d.byID[from]; !ok {
+		return nil, fmt.Errorf("commit %s not found", git.Short(from))
+	}
+	// Either side's own commits: what one has and the other lacks.
+	a, b := d.reach([]string{from}), d.reach([]string{to})
+	byPath := map[string]git.Change{}
+	for i := len(d.commits) - 1; i >= 0; i-- {
+		x := d.commits[i]
+		if a[x.ID] == b[x.ID] {
+			continue
+		}
+		for _, ch := range x.changes {
+			if prev, ok := byPath[ch.Path]; ok {
+				ch.OldID, ch.OldMode = prev.OldID, prev.OldMode
+				if prev.Status == 'A' {
+					ch.Status = 'A'
+				}
+			}
+			byPath[ch.Path] = ch
+		}
+	}
+	out := make([]git.Change, 0, len(byPath))
+	for _, ch := range byPath {
+		out = append(out, ch)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out, nil
 }
 
 // ChangeDiff implements Source: the demo keeps no file contents, so it
