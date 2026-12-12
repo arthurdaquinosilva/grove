@@ -84,11 +84,11 @@ LINUX_ARCH ?= $(shell go env GOARCH)
 
 test-git-versions: ## the tests against git 2.39 and 2.24, and that 2.22 is refused
 	@mkdir -p bin/linux
-	@for p in git repo plan ui; do GOOS=linux GOARCH=$(LINUX_ARCH) CGO_ENABLED=0 go test -c -o bin/linux/$$p.test ./internal/$$p || exit 1; done
+	@for p in git ops repo plan ui; do GOOS=linux GOARCH=$(LINUX_ARCH) CGO_ENABLED=0 go test -c -o bin/linux/$$p.test ./internal/$$p || exit 1; done
 	@for img in $(GIT_IMAGES); do \
 		docker run --rm -v "$(CURDIR)/bin/linux":/t $$img sh -c \
 			'command -v git >/dev/null || apk add -q --no-cache git >/dev/null; git --version; cd /tmp; s=0; \
-			for p in git repo plan ui; do /t/$$p.test -test.count=1 >/tmp/out 2>&1 || { s=1; grep -v "^        " /tmp/out | tail -20; }; done; \
+			for p in git ops repo plan ui; do /t/$$p.test -test.count=1 >/tmp/out 2>&1 || { s=1; grep -v "^        " /tmp/out | tail -20; }; done; \
 			[ $$s = 0 ] && echo PASS || { echo FAIL; exit 1; }' || exit 1; \
 	done
 	@for img in $(GIT_TOO_OLD); do \

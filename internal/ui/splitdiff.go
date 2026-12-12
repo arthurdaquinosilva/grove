@@ -685,8 +685,12 @@ func wrapCells(cs []dcell, w int) [][]dcell {
 			out = append(out, cs)
 			break
 		}
-		if end == 0 { // a 2-cell rune in a 1-cell row
-			end = 1
+		if end == 0 { // a 2-cell rune in a 1-cell row: it cannot fit
+			c := cs[0]
+			c.r, c.w = "…", 1
+			out = append(out, []dcell{c})
+			cs = cs[1:]
+			continue
 		}
 		brk := end
 		for k := end; k > end/2; k-- {
