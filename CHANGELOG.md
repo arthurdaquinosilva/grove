@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The graph draws a commit as ■ and HEAD's as ▶, instead of ● and ◉: many fonts set ● below the middle of the
+  line, or lack it and borrow it from one that does, so the lines met it off-centre.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added
