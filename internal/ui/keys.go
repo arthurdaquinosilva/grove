@@ -112,6 +112,9 @@ var helpGroups = []chrome.Group{
 // helpFor is the help for the current view, as lazygit's ?: the keys
 // that work everywhere, then the view's own.
 func (m Model) helpFor() []chrome.Group {
+	if m.helpAll {
+		return helpGroups
+	}
 	want := map[tab][]string{
 		tabGraph:    {"Graph (commits)"},
 		tabChanges:  {"Changes", "Changes detail"},
@@ -251,6 +254,31 @@ func (m Model) moveList(t tab, cur *widget.Cursor, d int) {
 	m.scrollList(t, cur)
 }
 
+// helpKey scrolls the help, or switches it between this view's keys and
+// every view's.
+func (m Model) helpKey(k string) Model {
+	if k == "a" {
+		m.helpAll, m.helpOff = !m.helpAll, 0
+		return m
+	}
+	_, bh := chrome.BodySize(m.w, m.h)
+	if d, ok := move(k, widget.CardBody(bh), m.helpLen()); ok {
+		m.helpOff = m.clampHelp(m.helpOff + d)
+	}
+	return m
+}
+
+// helpLen is how many lines the help has at this size.
+func (m Model) helpLen() int {
+	bw, _ := chrome.BodySize(m.w, m.h)
+	return len(chrome.HelpLines(m.helpFor(), helpNote, bw))
+}
+
+func (m Model) clampHelp(off int) int {
+	_, bh := chrome.BodySize(m.w, m.h)
+	return clampScroll(off, m.helpLen(), widget.CardBody(bh))
+}
+
 func (m Model) listLen() int {
 	switch m.tab {
 	case tabGraph:
@@ -341,7 +369,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.plan, m.help = nil, false
 		return m, nil
 	case "?":
-		m.help = !m.help
+		m.help, m.helpOff, m.helpAll = !m.help, 0, false
 		return m, nil
 	case "esc":
 		p := &m.panes[m.tab]
@@ -380,7 +408,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Suspend
 	}
 	if m.help {
-		return m, nil
+		return m.helpKey(k), nil
 	}
 	if m.tab == tabLearn {
 		var cmd tea.Cmd
@@ -639,6 +667,14 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if i, ok := m.header().TabAt(msg.X, m.w); ok {
 			return m.switchTab(tab(i))
 		}
+		return m, nil
+	}
+	if m.help && (msg.Button == tea.MouseButtonWheelUp || msg.Button == tea.MouseButtonWheelDown) {
+		d := 3
+		if msg.Button == tea.MouseButtonWheelUp {
+			d = -3
+		}
+		m.helpOff = m.clampHelp(m.helpOff + d)
 		return m, nil
 	}
 	if m.help || m.src == nil || !m.loaded || m.prompt != nil || m.commit != nil || m.question != nil {

@@ -89,6 +89,8 @@ type Model struct {
 	w, h     int
 	tab      tab
 	help     bool
+	helpOff  int  // how far the help is scrolled
+	helpAll  bool // the help lists every view's keys, not only this one's
 	version  string
 	clock    func() time.Time
 	interval time.Duration
@@ -508,8 +510,12 @@ func (m Model) View() string {
 	hints := m.hints()
 	switch {
 	case m.help:
-		body = chrome.Help(style.S.Muted.Render("grove "+m.version), m.helpFor(), helpNote, bw, bh)
-		hints = []string{chrome.Hint("esc", "close")}
+		body = chrome.HelpScrolled(style.S.Muted.Render("grove "+m.version), m.helpFor(), helpNote, bw, bh, m.helpOff)
+		all := "all keys"
+		if m.helpAll {
+			all = "this view's keys"
+		}
+		hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("a", all), chrome.Hint("esc", "close")}
 	case m.tab == tabLearn:
 		body = widget.Card("Learn", style.S.Muted.Render(format.Percent(m.learn.ScrollPercent()*100)),
 			strings.Split(m.learn.View(), "\n"), bw, bh, false)
