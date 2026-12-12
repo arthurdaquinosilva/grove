@@ -10,6 +10,8 @@ github.com/arthurdaquinosilva/tuikit v0.4.0 h1:VAmxc4NCG+GhdBjM0L4fcCFZ7zeDbkK+Y
 github.com/arthurdaquinosilva/tuikit v0.4.0/go.mod h1:Z7HVfjJYP90wvSvTgIM63xU4hGqjRERh16lbRciYuKg=
 github.com/arthurdaquinosilva/tuikit v0.5.0 h1:/WQyAgHPLds0UWJLu53TN1vZ0kFbuEN39asH6+KY8AU=
 github.com/arthurdaquinosilva/tuikit v0.5.0/go.mod h1:Z7HVfjJYP90wvSvTgIM63xU4hGqjRERh16lbRciYuKg=
+github.com/arthurdaquinosilva/tuikit v0.6.0 h1:qOMM4dWzEkQb+CvcckT/ch37PB3yKUKL7UwjzMx5UKM=
+github.com/arthurdaquinosilva/tuikit v0.6.0/go.mod h1:Z7HVfjJYP90wvSvTgIM63xU4hGqjRERh16lbRciYuKg=
 github.com/atotto/clipboard v0.1.4 h1:EH0zSVneZPSuFR11BlR9YppQTVDbh5+16AmcJi4g1z4=
 github.com/atotto/clipboard v0.1.4/go.mod h1:ZY9tmq7sm5xIbd9bOK4onWV4S6X0u6GY7Vn0Yu86PYI=
 github.com/aymanbagabas/go-osc52/v2 v2.0.1 h1:HwpRHbFMcZLEVr42D4p7XBqjyuxQH5SMiErDT4WkJ2k=
