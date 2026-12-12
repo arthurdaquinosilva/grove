@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/arthurdaquinosilva/grove/internal/config"
 	"github.com/arthurdaquinosilva/grove/internal/git"
 	"github.com/arthurdaquinosilva/grove/internal/graph"
 	"github.com/arthurdaquinosilva/grove/internal/plan"
@@ -67,6 +68,12 @@ type Options struct {
 	// read, so holding a key does not start a git command per row; 80 ms
 	// when zero, none when negative (tests).
 	Settle time.Duration
+	// From the config file: the view to open on (0, the Graph, when
+	// unset), files as a tree, the diff options, and the ! menu.
+	Tab      int
+	Tree     bool
+	DiffOpt  repo.DiffOptions
+	Commands []config.Command
 }
 
 // logMax is how many commits the graph reads: plenty to browse, and quick
@@ -89,6 +96,8 @@ type Model struct {
 	w, h     int
 	tab      tab
 	help     bool
+	helpOff  int  // how far the help is scrolled
+	helpAll  bool // the help lists every view's keys, not only this one's
 	version  string
 	clock    func() time.Time
 	interval time.Duration
@@ -147,12 +156,16 @@ type Model struct {
 	search       *searchState           // the last search (/), while it lasts
 	filter       repo.Filter            // what the graph is narrowed to (ctrl+s)
 	compare      string                 // the commit marked with W, to diff others against
+	base         string                 // the commit marked with B: a rebase replays only the commits above it
+	irebase      *irebase               // the interactive rebase being planned (i)
+	commands     []config.Command       // the config file's own commands, in the ! menu
 	patch        *customPatch           // lines picked from a commit (space in its diff), for ctrl+p
 	diffOpt      repo.DiffOptions       // whitespace and context (ctrl+w, { })
 	fileFilter   fileFilter             // which changed files the Changes list shows (ctrl+b)
 	recentFirst  bool                   // branches and tags sorted by date, not name (s)
 	tree         bool                   // the Changes list as a tree (`)
 	collapsed    map[string]bool        // directories folded in the tree
+	fcollapsed   map[string]bool        // directories folded in a commit's files
 	running      string                 // the command running now
 	log          []logEntry
 	showLog      bool
@@ -183,6 +196,10 @@ func New(opts Options) Model {
 	if m.settle == 0 {
 		m.settle = 80 * time.Millisecond
 	}
+	if opts.Tab > 0 && opts.Tab < int(numTabs) {
+		m.tab = tab(opts.Tab)
+	}
+	m.tree, m.diffOpt, m.commands = opts.Tree, opts.DiffOpt, opts.Commands
 	return m
 }
 
@@ -508,8 +525,12 @@ func (m Model) View() string {
 	hints := m.hints()
 	switch {
 	case m.help:
-		body = chrome.Help(style.S.Muted.Render("grove "+m.version), m.helpFor(), helpNote, bw, bh)
-		hints = []string{chrome.Hint("esc", "close")}
+		body = chrome.HelpScrolled(style.S.Muted.Render("grove "+m.version), m.helpFor(), helpNote, bw, bh, m.helpOff)
+		all := "all keys"
+		if m.helpAll {
+			all = "this view's keys"
+		}
+		hints = []string{chrome.Hint("↑↓", "scroll"), chrome.Hint("a", all), chrome.Hint("esc", "close")}
 	case m.tab == tabLearn:
 		body = widget.Card("Learn", style.S.Muted.Render(format.Percent(m.learn.ScrollPercent()*100)),
 			strings.Split(m.learn.View(), "\n"), bw, bh, false)

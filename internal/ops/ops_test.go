@@ -514,3 +514,56 @@ func TestAddTrailer(t *testing.T) {
 		}
 	}
 }
+
+// Several edits in one rebase: a reorder, two rewords with their own
+// messages, a fixup into a moved commit, and a drop.
+func TestInteractive(t *testing.T) {
+	ctx := context.Background()
+	s, ids := newSandbox(t)
+	gitDir := s.git("rev-parse", "--absolute-git-dir")
+	steps := []Step{
+		{ID: ids["b"], Action: "reword", Message: "B, reworded\n\nwith a body"},
+		{ID: ids["d"], Action: "pick"},
+		{ID: ids["c"], Action: "fixup"},
+		{ID: ids["a"], Action: "reword", Message: "A, reworded"},
+	}
+	// a is the oldest in history though not first in the list; b's parent
+	// is a, so moving a above b needs the rebase to start below a.
+	c, err := Interactive(ctx, s.g, s.head(), gitDir, steps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(c)
+	if got := s.subjects(); got != "B, reworded\nd\nA, reworded" {
+		t.Errorf("subjects: %q", got)
+	}
+	if got := s.git("log", "-1", "--skip=2", "--format=%B"); got != "B, reworded\n\nwith a body" {
+		t.Errorf("b's message: %q", got)
+	}
+	if got := s.git("show", "--format=", "--name-only", "HEAD~1"); got != "c.txt\nd.txt" {
+		t.Errorf("d with c fixed up into it changes %q", got)
+	}
+
+	s, ids = newSandbox(t)
+	c, err = Interactive(ctx, s.g, s.head(), gitDir, []Step{{ID: ids["c"], Action: "pick"}, {ID: ids["d"], Action: "drop"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(c)
+	if got := s.subjects(); got != "a\nb\nc" {
+		t.Errorf("after dropping d: %q", got)
+	}
+
+	for name, bad := range map[string][]Step{
+		"squash first":  {{ID: ids["b"], Action: "squash"}, {ID: ids["c"]}},
+		"a gap":         {{ID: ids["a"]}, {ID: ids["c"]}},
+		"twice":         {{ID: ids["b"]}, {ID: ids["b"]}, {ID: ids["c"]}},
+		"no message":    {{ID: ids["c"], Action: "reword"}},
+		"unknown":       {{ID: ids["c"], Action: "explode"}},
+		"all from root": {{ID: ids["a"], Action: "drop"}, {ID: ids["b"], Action: "drop"}, {ID: ids["c"], Action: "drop"}},
+	} {
+		if _, err := Interactive(ctx, s.g, s.head(), gitDir, bad); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}

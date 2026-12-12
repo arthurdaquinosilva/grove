@@ -99,13 +99,47 @@ func (m Model) filesDetail() (*commitDetail, []git.Change) {
 	return d, d.changes
 }
 
+// fileRows are the rows of the files list: one per file, or the tree (`).
+func (m Model) fileRows() []changeRow {
+	_, chs := m.filesDetail()
+	if !m.tree {
+		rows := make([]changeRow, len(chs))
+		for i, ch := range chs {
+			rows[i] = changeRow{file: i, name: ch.Path}
+		}
+		return rows
+	}
+	paths := make([]string, len(chs))
+	for i, ch := range chs {
+		paths[i] = ch.Path
+	}
+	return treeOf(paths, nil, m.fcollapsed)
+}
+
+// selectedFileRow is the files list's row under the cursor.
+func (m Model) selectedFileRow() *changeRow {
+	rows := m.fileRows()
+	if p := m.cfiles[m.tab].cur.Pos; p >= 0 && p < len(rows) {
+		return &rows[p]
+	}
+	return nil
+}
+
+// selectedFileDir is the directory under the cursor in the files' tree.
+func (m Model) selectedFileDir() string {
+	if r := m.selectedFileRow(); r != nil {
+		return r.dir
+	}
+	return ""
+}
+
 func (m Model) selectedChange() (*git.Change, string) {
 	d, chs := m.filesDetail()
-	p := m.cfiles[m.tab].cur.Pos
-	if d == nil || p < 0 || p >= len(chs) {
+	r := m.selectedFileRow()
+	if d == nil || r == nil || r.file < 0 || r.file >= len(chs) {
 		return nil, ""
 	}
-	ch := chs[p]
+	ch := chs[r.file]
 	return &ch, d.against + ".." + m.cfiles[m.tab].id + ":" + ch.OldPath + ":" + ch.Path
 }
 
@@ -138,6 +172,7 @@ func (m Model) viewFiles(w, h int) string {
 	f := m.cfiles[m.tab]
 	list := func(w, h int) string {
 		_, chs := m.filesDetail()
+		rows := m.fileRows()
 		mw := 0
 		if m.patch != nil && m.patch.commit == f.id && m.canPatch() {
 			mw = 2
@@ -147,13 +182,30 @@ func (m Model) viewFiles(w, h int) string {
 			{ID: 1, Title: "PATH", Width: 12, Flex: true},
 		}
 		cell := func(i int, c widget.Column, sel bool) string {
-			ch := chs[i]
+			r := rows[i]
+			if r.file < 0 {
+				if c.ID == 0 {
+					return ""
+				}
+				fold := "▾ "
+				if m.fcollapsed[r.dir] {
+					fold = "▸ "
+				}
+				return strings.Repeat("  ", r.depth) + paint(fold+repo.Clean(r.name)+"/", sel, style.S.Subtle.Render)
+			}
+			ch := chs[r.file]
 			if c.ID == 0 {
 				return m.patchMark(ch.Path, sel) + changeWord(ch.Status, sel)
 			}
 			path := repo.Clean(ch.Path)
 			if ch.OldPath != "" {
 				path = repo.Clean(ch.OldPath) + " → " + path
+			}
+			if m.tree {
+				path = strings.Repeat("  ", r.depth) + "  " + repo.Clean(r.name)
+				if ch.OldPath != "" {
+					path += " ← " + repo.Clean(ch.OldPath)
+				}
 			}
 			return paint(path, sel, style.S.Text.Render)
 		}
@@ -166,7 +218,7 @@ func (m Model) viewFiles(w, h int) string {
 		} else if d.err != nil {
 			empty = d.err.Error()
 		}
-		t := widget.Table{Columns: cols, Rows: len(chs), Cell: cell, Cursor: f.cur, Empty: empty}
+		t := widget.Table{Columns: cols, Rows: len(rows), Cell: cell, Cursor: f.cur, Empty: empty}
 		return t.Render("Files", style.S.Muted.Render(cut(repo.Clean(f.label), max(0, w/2))), w, h, !f.focus)
 	}
 	diff := func(w, h int, focused bool) string {
@@ -176,6 +228,9 @@ func (m Model) viewFiles(w, h int) string {
 		}
 		if ch, _ := m.selectedChange(); ch != nil {
 			title = format.Truncate(repo.Clean(ch.Path), max(0, w-8))
+		}
+		if dir := m.selectedFileDir(); dir != "" {
+			return scrollCard(format.Truncate(repo.Clean(dir)+"/", max(0, w-8)), "", m.fileDirLines(dir, widget.CardInner(w)), f.scroll, w, h, focused)
 		}
 		return scrollCard(title, m.diffOptInfo(), m.changeDiffLines(widget.CardInner(w)), f.scroll, w, h, focused)
 	}
@@ -261,7 +316,7 @@ func (m Model) changeDiffRows(w int) ([]string, int) {
 // commitFilesKey handles keys while a commit's files are open.
 func (m Model) commitFilesKey(k string) (tea.Model, tea.Cmd) {
 	f := m.cfiles[m.tab]
-	_, chs := m.filesDetail()
+	rows := m.fileRows()
 	if f.focus {
 		if mm, cmd, ok := m.pickKey(k); ok {
 			return mm, cmd
@@ -281,11 +336,17 @@ func (m Model) commitFilesKey(k string) (tea.Model, tea.Cmd) {
 		m.cfiles[m.tab] = f
 		return m, nil
 	}
-	if d, ok := move(k, m.filesRows(), len(chs)); ok {
-		f.cur.Move(d, len(chs), m.filesRows())
+	if d, ok := move(k, m.filesRows(), len(rows)); ok {
+		f.cur.Move(d, len(rows), m.filesRows())
 		f.scroll = 0
 		m.cfiles[m.tab] = f
 		return m, m.ensureChangeDiff()
+	}
+	if k == "`" {
+		return m.toggleFileTree(), m.ensureChangeDiff()
+	}
+	if dir := m.selectedFileDir(); dir != "" {
+		return m.fileDirKey(k, dir)
 	}
 	ch, _ := m.selectedChange()
 	switch k {
@@ -366,23 +427,26 @@ func (m Model) filesClick(x, y int) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	y0 := chrome.Top + 3 // the card's border, padding and titles
-	_, chs := m.filesDetail()
+	rows := m.fileRows()
 	if x < x0 || x >= x1 || y < y0 || y >= y0+m.filesRows() {
 		return m, nil
 	}
 	cur := f.cur
-	cur.Scroll(len(chs), m.filesRows())
+	cur.Scroll(len(rows), m.filesRows())
 	i := cur.Offset + y - y0
-	if i >= len(chs) {
+	if i >= len(rows) {
 		return m, nil
 	}
 	if i == f.cur.Pos {
+		if rows[i].file < 0 {
+			return m.fileDirKey("enter", rows[i].dir)
+		}
 		f.focus = true
 		m.cfiles[m.tab] = f
 		return m, nil
 	}
 	f.cur.Pos, f.focus, f.scroll = i, false, 0
-	f.cur.Scroll(len(chs), m.filesRows())
+	f.cur.Scroll(len(rows), m.filesRows())
 	m.cfiles[m.tab] = f
 	return m, m.ensureChangeDiff()
 }
@@ -425,6 +489,24 @@ func (m Model) loadCompare(from, to string) tea.Cmd {
 
 // markCompare is lazygit's diffing mode (W): the commit marked is what
 // enter compares others against, until W on it again or esc.
+// markBase marks the selected commit as the base of the next rebase, as
+// lazygit's B: rebasing onto a branch (r in Branches) then replays only the
+// commits above it, git rebase --onto <branch> <base>.
+func (m Model) markBase() (Model, tea.Cmd) {
+	id := m.selectedCommitID()
+	switch {
+	case id == "":
+		return m, nil
+	case m.base == id:
+		m.base = ""
+		m.setNote("cleared the rebase base", false)
+	default:
+		m.base = id
+		m.setNote("rebase base: "+git.Short(id)+" · r on a branch (Branches) moves only the commits above it onto it · B or esc clears", false)
+	}
+	return m, nil
+}
+
 func (m Model) markCompare() (Model, tea.Cmd) {
 	id := m.selectedCommitID()
 	switch {

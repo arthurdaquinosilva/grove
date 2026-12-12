@@ -150,3 +150,16 @@ func ParseBlameCommits(b []byte) []string {
 	}
 	return out
 }
+
+// ParsePatchIDs reads git patch-id's output, "<patch-id> <commit>" a line,
+// into commit → patch-id.
+func ParsePatchIDs(out []byte) map[string]string {
+	m := map[string]string{}
+	for _, l := range strings.Split(string(out), "\n") {
+		f := strings.Fields(l)
+		if len(f) == 2 && len(f[0]) >= 40 && len(f[1]) >= 40 {
+			m[f[1]] = f[0]
+		}
+	}
+	return m
+}

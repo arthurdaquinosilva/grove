@@ -5,6 +5,18 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Interactive rebase mode (`i` in the Graph): plan a step for each commit down to the selected one (pick, squash,
+  fixup, drop, edit, reword) and their order, see the to-do list git will get, and run it all as one rebase.
+- Rebase base (`B`): mark a commit, and rebasing onto a branch (`r` in Branches) replays only the commits above
+  it (`git rebase --onto`). The preview handles it, checked against git like the others.
+- A config file, `~/.config/grove/config.toml` (`--config`, `--init-config`): theme, the view to open on, diff
+  options, the files tree, the refresh interval, and your own commands in a `!` menu, with the selected commit,
+  branch or file filled in.
+- A commit's files as a tree (`` ` ``), as in Changes.
+- Help scrolls, and `a` in it lists every view's keys, not only the current one's.
+- Learn: worktrees, submodules, custom patches, and `--onto` with many edits at once.
+
 ## [0.3.0] - 2026-12-12
 
 ### Changed

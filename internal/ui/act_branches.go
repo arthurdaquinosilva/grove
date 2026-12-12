@@ -175,7 +175,13 @@ func (m Model) branchesKey(k string) (Model, tea.Cmd) {
 			m.setNote("HEAD is already on "+name+": nothing to rebase", true)
 			return m, nil
 		}
-		return m.previewRun(plan.Rebase, plan.Target{Name: r.Short, Commit: r.Commit}, "rebased onto "+name, gitCmd("rebase", "--autostash", target))
+		t := plan.Target{Name: r.Short, Commit: r.Commit}
+		if m.base != "" {
+			m.plan = &planView{op: plan.Rebase, loading: true, base: m.base, note: "rebased the commits above " + git.Short(m.base) + " onto " + name,
+				run: []repo.Command{gitCmd("rebase", "--autostash", "--onto", target, m.base)}}
+			return m, m.loadPlan(plan.Rebase, t)
+		}
+		return m.previewRun(plan.Rebase, t, "rebased onto "+name, gitCmd("rebase", "--autostash", target))
 	case "M":
 		if r.Kind == git.Branch && r.Short == m.info.Branch {
 			m.setNote("cannot merge a branch into itself", true)

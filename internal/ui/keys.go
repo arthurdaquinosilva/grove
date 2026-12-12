@@ -33,6 +33,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "@", Desc: "command log: everything grove ran"},
 		{Keys: "ctrl+r", Desc: "switch to a recent repository"},
 		{Keys: ":", Desc: "run a shell command"},
+		{Keys: "!", Desc: "your commands, from the config file"},
 		{Keys: "ctrl+z", Desc: "suspend grove"},
 		{Keys: "?", Desc: "toggle this help"},
 		{Keys: "q ctrl+c", Desc: "quit"},
@@ -80,8 +81,11 @@ var helpGroups = []chrome.Group{
 		{Keys: "y  o", Desc: "copy…; open in the browser"},
 		{Keys: "ctrl+s", Desc: "filter by path or author…"},
 		{Keys: "space a", Desc: "in its files: pick for a patch"},
+		{Keys: "`", Desc: "in its files: a tree, or a list"},
 		{Keys: "ctrl+p", Desc: "the patch picked: remove, move, apply…"},
 		{Keys: "W", Desc: "compare others with it"},
+		{Keys: "B", Desc: "mark as a rebase's base: r moves only what is above"},
+		{Keys: "i", Desc: "interactive rebase down to it: plan steps, then run"},
 	}},
 	{Title: "Branches", Items: []chrome.Binding{
 		{Keys: "space", Desc: "check out"},
@@ -112,6 +116,9 @@ var helpGroups = []chrome.Group{
 // helpFor is the help for the current view, as lazygit's ?: the keys
 // that work everywhere, then the view's own.
 func (m Model) helpFor() []chrome.Group {
+	if m.helpAll {
+		return helpGroups
+	}
 	want := map[tab][]string{
 		tabGraph:    {"Graph (commits)"},
 		tabChanges:  {"Changes", "Changes detail"},
@@ -157,6 +164,9 @@ func (m Model) baseHints() []string {
 	}
 	if m.showLog {
 		return append([]string{h("↑↓", "scroll"), h("esc", "close")}, end...)
+	}
+	if m.irebase != nil && m.tab == tabGraph && m.failure == nil && m.menu == nil && !m.filesOpen() {
+		return irebaseHints()
 	}
 	if m.failure != nil {
 		hs := []string{h("↑↓", "scroll"), h("esc", "close")}
@@ -251,6 +261,31 @@ func (m Model) moveList(t tab, cur *widget.Cursor, d int) {
 	m.scrollList(t, cur)
 }
 
+// helpKey scrolls the help, or switches it between this view's keys and
+// every view's.
+func (m Model) helpKey(k string) Model {
+	if k == "a" {
+		m.helpAll, m.helpOff = !m.helpAll, 0
+		return m
+	}
+	_, bh := chrome.BodySize(m.w, m.h)
+	if d, ok := move(k, widget.CardBody(bh), m.helpLen()); ok {
+		m.helpOff = m.clampHelp(m.helpOff + d)
+	}
+	return m
+}
+
+// helpLen is how many lines the help has at this size.
+func (m Model) helpLen() int {
+	bw, _ := chrome.BodySize(m.w, m.h)
+	return len(chrome.HelpLines(m.helpFor(), helpNote, bw))
+}
+
+func (m Model) clampHelp(off int) int {
+	_, bh := chrome.BodySize(m.w, m.h)
+	return clampScroll(off, m.helpLen(), widget.CardBody(bh))
+}
+
 func (m Model) listLen() int {
 	switch m.tab {
 	case tabGraph:
@@ -333,6 +368,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.irebase != nil && m.tab == tabGraph && !m.help && m.plan == nil && !m.filesOpen() {
+		if mm, cmd, ok := m.irebaseKey(k); ok {
+			return mm, cmd
+		}
+	}
 	switch k {
 	case "q":
 		if m.plan == nil && !m.help {
@@ -341,7 +381,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.plan, m.help = nil, false
 		return m, nil
 	case "?":
-		m.help = !m.help
+		m.help, m.helpOff, m.helpAll = !m.help, 0, false
 		return m, nil
 	case "esc":
 		p := &m.panes[m.tab]
@@ -359,6 +399,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case len(m.copied) > 0 && !p.focus && m.tab == tabGraph:
 			m.copied = nil
 			m.setNote("cleared the commits copied for cherry-picking", false)
+		case m.base != "" && !p.focus && m.tab == tabGraph:
+			m.base = ""
+			m.setNote("cleared the rebase base", false)
 		case m.compare != "" && !p.focus && m.tab == tabGraph:
 			m.compare = ""
 			m.setNote("stopped comparing", false)
@@ -380,7 +423,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Suspend
 	}
 	if m.help {
-		return m, nil
+		return m.helpKey(k), nil
 	}
 	if m.tab == tabLearn {
 		var cmd tea.Cmd
@@ -425,6 +468,9 @@ func (m Model) universalKey(k string) (Model, tea.Cmd, bool) {
 		return m, nil, true
 	case ":":
 		m, cmd = m.ask("Shell command", "", func(m Model, line string) (Model, tea.Cmd) { return m.shell(line) })
+		return m, cmd, true
+	case "!":
+		m, cmd = m.commandsMenu()
 		return m, cmd, true
 	case "P":
 		m, cmd = m.push()
@@ -554,6 +600,10 @@ func (m Model) listKey(k string) (tea.Model, tea.Cmd) {
 		if m.tab == tabGraph {
 			return m.markCompare()
 		}
+	case "B":
+		if m.tab == tabGraph {
+			return m.markBase()
+		}
 	case "v":
 		if m.tab == tabGraph {
 			if p.anchor >= 0 {
@@ -611,6 +661,9 @@ func (m Model) planKey(k string) (tea.Model, tea.Cmd) {
 	if k == "enter" && len(m.plan.run) > 0 && !m.plan.p.Noop {
 		pv := m.plan
 		m.plan = nil
+		if pv.base != "" {
+			m.base = "" // the base has served
+		}
 		return m.run(pv.note, pv.run...)
 	}
 	n := len(m.planLines(widget.CardInner(bw)))
@@ -639,6 +692,14 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if i, ok := m.header().TabAt(msg.X, m.w); ok {
 			return m.switchTab(tab(i))
 		}
+		return m, nil
+	}
+	if m.help && (msg.Button == tea.MouseButtonWheelUp || msg.Button == tea.MouseButtonWheelDown) {
+		d := 3
+		if msg.Button == tea.MouseButtonWheelUp {
+			d = -3
+		}
+		m.helpOff = m.clampHelp(m.helpOff + d)
 		return m, nil
 	}
 	if m.help || m.src == nil || !m.loaded || m.prompt != nil || m.commit != nil || m.question != nil {

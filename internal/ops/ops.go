@@ -338,3 +338,84 @@ func RemovePatch(ctx context.Context, r Reader, head, target, patchFile, msgFile
 	}
 	return rebase(base, Todo(cs, Edit{After: map[string]string{target: x}}), ""), nil
 }
+
+// Step is one commit's line in an interactive rebase that grove plans.
+type Step struct {
+	ID      string
+	Action  string // pick, squash, fixup, drop, edit or reword
+	Message string // for reword: the new message
+}
+
+// Interactive runs steps as one rebase: lazygit's interactive rebase
+// mode. steps, oldest first, are the commits from the oldest one to HEAD,
+// each once, in any order. A reword is a pick followed by an amend with
+// its message, which goes in a file under gitDir (Command.Files), so that
+// several rewords in one rebase each get their own.
+func Interactive(ctx context.Context, r Reader, head, gitDir string, steps []Step) (repo.Command, error) {
+	if len(steps) == 0 {
+		return repo.Command{}, errors.New("no commits to rebase")
+	}
+	oldest := steps[0].ID
+	ids := map[string]bool{}
+	for _, s := range steps {
+		ids[s.ID] = true
+	}
+	// The oldest in history, which need not be the first step.
+	for _, s := range steps {
+		cs, _, err := Range(ctx, r, head, s.ID)
+		if err != nil {
+			return repo.Command{}, err
+		}
+		if len(cs) > len(steps) {
+			return repo.Command{}, fmt.Errorf("%s is not among the commits being rebased", git.Short(cs[0].ID))
+		}
+		if len(cs) == len(steps) {
+			oldest = s.ID
+		}
+	}
+	cs, base, err := Range(ctx, r, head, oldest)
+	if err != nil {
+		return repo.Command{}, err
+	}
+	if len(cs) != len(steps) || len(ids) != len(steps) {
+		return repo.Command{}, errors.New("the steps must be the commits from the oldest one to HEAD, each once")
+	}
+	for _, c := range cs {
+		if !ids[c.ID] {
+			return repo.Command{}, fmt.Errorf("%s is missing from the steps", git.Short(c.ID))
+		}
+	}
+	e := Edit{Action: map[string]string{}, After: map[string]string{}}
+	files := map[string]string{}
+	kept := false
+	for i, s := range steps {
+		e.Order = append(e.Order, s.ID)
+		switch s.Action {
+		case "", "pick", "edit":
+			e.Action[s.ID] = s.Action
+		case "squash", "fixup":
+			if !kept {
+				return repo.Command{}, fmt.Errorf("%s cannot be squashed: no commit before it in the list is kept", git.Short(s.ID))
+			}
+			e.Action[s.ID] = s.Action
+		case "drop":
+			e.Action[s.ID] = "drop"
+		case "reword":
+			if strings.TrimSpace(s.Message) == "" {
+				return repo.Command{}, fmt.Errorf("%s has no new message", git.Short(s.ID))
+			}
+			name := fmt.Sprintf("reword-%d", i)
+			files[name] = s.Message
+			e.After[s.ID] = "git commit --amend --only --allow-empty --cleanup=strip --file=" + repo.ShellArg(repo.FilePath(gitDir, name))
+		default:
+			return repo.Command{}, fmt.Errorf("unknown action %q", s.Action)
+		}
+		kept = kept || s.Action != "drop"
+	}
+	if !kept && base == "" {
+		return repo.Command{}, errors.New("every commit would be dropped, the first one included: git cannot rebase to nothing (delete the branch instead)")
+	}
+	c := rebase(base, Todo(cs, e), "")
+	c.Files = files
+	return c, nil
+}
