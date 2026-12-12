@@ -17,6 +17,20 @@ make check            # gofmt, vet, tests
 make install          # the binary and man page, under /usr/local (PREFIX=…)
 ```
 
+### Installing on a new machine
+
+1. Go 1.21 or newer (`brew install go`); it downloads the exact toolchain grove asks for by itself.
+2. Access to [tuikit](https://github.com/arthurdaquinosilva/tuikit), which is private: `go` fetches it with git over
+   HTTPS. If you reach GitHub over SSH, have git use SSH for it:
+   `git config --global url."git@github.com:".insteadOf "https://github.com/"`.
+   (`gh auth setup-git` is the HTTPS alternative.)
+3. Build as yourself, then install with sudo, which only copies files:
+
+```sh
+make && sudo make install          # /usr/local/bin/grove and its man page
+make install PREFIX=~/.local       # or without sudo, if ~/.local/bin is on your PATH
+```
+
 `grove doctor` checks your git and the repository and explains what it finds: which newer git features grove can
 use, whether the clone is shallow or partial, how objects are packed, and how long `git status` takes there, with
 what would make it faster. `grove --debug FILE` logs every git command grove runs, with its time.

@@ -39,6 +39,10 @@ The first version.
   `make dist`.
 - git 2.23 and newer, tested against 2.39 and 2.24; older gits are refused with a message saying why.
 
+### Fixed
+- `sudo make install` no longer builds as root, where `go` may not be on the PATH and the private tuikit cannot be
+  fetched with your credentials: `make` builds, as you, and `sudo make install` only copies.
+
 ### Security
 - Text from repositories (paths, messages, names, diffs) is stripped of terminal escape sequences, C1 controls,
   invalid UTF-8, bidirectional overrides and zero-width characters before it is drawn, and quoted in the debug log.

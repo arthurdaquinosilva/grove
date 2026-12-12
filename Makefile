@@ -38,7 +38,16 @@ dist: ## release binaries: static Linux and macOS, amd64 and arm64
 	cd dist && shasum -a 256 $(BINARY)-* > SHA256SUMS
 	@ls -lh dist
 
-install: build ## install the binary and man page under $(PREFIX)
+# install never builds as root: under sudo, go may not be on the PATH
+# (Homebrew puts it in /opt/homebrew/bin) and root cannot fetch the
+# private tuikit with your credentials. Build with make first, as yourself.
+install: ## install the binary and man page under $(PREFIX): make, then sudo make install
+	@if [ "$$(id -u)" != 0 ]; then $(MAKE) --no-print-directory build; \
+	elif [ ! -x bin/$(BINARY) ]; then \
+		echo "bin/$(BINARY) is not built: run make first, as yourself (not with sudo), then sudo make install"; exit 1; \
+	elif [ -n "$$(find cmd internal go.mod go.sum -newer bin/$(BINARY) 2>/dev/null | head -n 1)" ]; then \
+		echo "bin/$(BINARY) is older than the source: run make first, as yourself (not with sudo), then sudo make install"; exit 1; \
+	fi
 	install -d $(PREFIX)/bin $(MANDIR)
 	install -m 0755 bin/$(BINARY) $(PREFIX)/bin/$(BINARY)
 	install -m 0644 docs/grove.1 $(MANDIR)/grove.1
