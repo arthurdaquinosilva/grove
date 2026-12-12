@@ -17,7 +17,8 @@ var helpGroups = []chrome.Group{
 		{Keys: "↑↓ j k", Desc: "select; scroll a detail"},
 		{Keys: ", .  pgup pgdn", Desc: "a page up or down"},
 		{Keys: "< >  home end", Desc: "first, last"},
-		{Keys: "enter → l", Desc: "into the detail"},
+		{Keys: "enter", Desc: "a commit's files, then a file's diff"},
+		{Keys: "→ l", Desc: "into the detail"},
 		{Keys: "esc ← h", Desc: "back"},
 		{Keys: "[ ]", Desc: "previous, next sub-tab (Branches)"},
 		{Keys: "P  p  f", Desc: "push, pull, fetch"},
@@ -117,6 +118,9 @@ func (m Model) hints() []string {
 	}
 	if m.menu != nil {
 		return append([]string{h("↑↓", "select"), h("enter", "choose"), h("esc", "cancel")}, end...)
+	}
+	if m.filesOpen() {
+		return m.filesHints()
 	}
 	if c := m.commit; c != nil {
 		if c.inBody {
@@ -266,6 +270,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.help = false
 		case m.plan != nil:
 			m.plan = nil
+		case m.filesEsc():
 		case p.anchor >= 0:
 			p.anchor = -1
 		case len(m.copied) > 0 && !p.focus && m.tab == tabGraph:
@@ -300,6 +305,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if mm, cmd, ok := m.universalKey(k); ok {
 		return mm, cmd
+	}
+	if m.filesOpen() {
+		return m.commitFilesKey(k)
 	}
 	if m.panes[m.tab].focus {
 		return m.detailKey(msg)
@@ -396,6 +404,9 @@ func (m Model) listKey(k string) (tea.Model, tea.Cmd) {
 		p.scroll, m.hunk, m.line, m.conflict = 0, 0, 0, 0
 		m.moves++
 		return m, m.settled()
+	}
+	if k == "enter" && (m.tab == tabGraph || m.tab == tabReflog || m.tab == tabStash) {
+		return m.openFiles()
 	}
 	switch k {
 	case "enter", "right", "l":
@@ -514,6 +525,17 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		case m.failure != nil:
 			return m.failureKey(key)
 		}
+		if m.filesOpen() {
+			f := m.cfiles[m.tab]
+			_, _, x1 := m.tableGeometry()
+			if f.focus || (m.bodyWidth() >= sideBySide && msg.X > x1) {
+				lines := m.changeDiffLines(widget.CardInner(detailWidth(m.bodyWidth())))
+				f.scroll = clampScroll(f.scroll+map[string]int{"up": -3, "down": 3}[key], len(lines), m.detailRows())
+				m.cfiles[m.tab] = f
+				return m, nil
+			}
+			return m.commitFilesKey(key)
+		}
 		bw, _ := m.bodySize()
 		_, _, x1 := m.tableGeometry()
 		inDetail := m.panes[m.tab].focus || (bw >= sideBySide && msg.X > x1)
@@ -526,6 +548,9 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	case tea.MouseButtonLeft:
 		if msg.Action != tea.MouseActionPress || m.plan != nil || m.menu != nil || m.failure != nil || m.showLog {
 			return m, nil
+		}
+		if m.filesOpen() {
+			return m.filesClick(msg.X, msg.Y)
 		}
 		return m.click(msg.X, msg.Y)
 	}

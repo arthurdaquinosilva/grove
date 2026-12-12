@@ -81,6 +81,9 @@ type Source interface {
 	// Changes lists the files that differ between two commits; from "" is
 	// the empty tree, for a root commit.
 	Changes(ctx context.Context, from, to string) ([]git.Change, error)
+	// ChangeDiff is the diff of one change between from and to, as
+	// Changes listed it; from "" means to is a root commit.
+	ChangeDiff(ctx context.Context, from, to string, ch git.Change) (git.FileDiff, error)
 
 	Status(ctx context.Context) (git.Status, error)
 	// Diff is a path's staged (HEAD to index) or unstaged (index to work

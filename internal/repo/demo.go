@@ -539,6 +539,44 @@ func (d *Demo) Changes(_ context.Context, from, to string) ([]git.Change, error)
 	return nil, fmt.Errorf("commit %s not found", git.Short(to))
 }
 
+// ChangeDiff implements Source: the demo keeps no file contents, so it
+// makes up a small diff that fits the change and the commit's subject.
+func (d *Demo) ChangeDiff(_ context.Context, _, to string, ch git.Change) (git.FileDiff, error) {
+	d.mu.Lock()
+	c, ok := d.byID[to]
+	d.mu.Unlock()
+	if !ok {
+		return git.FileDiff{}, fmt.Errorf("commit %s not found", git.Short(to))
+	}
+	return git.ParseDiff([]byte(demoDiff(ch, c.Subject))), nil
+}
+
+func demoDiff(ch git.Change, subject string) string {
+	old, path := ch.Path, ch.Path
+	if ch.OldPath != "" {
+		old = ch.OldPath
+	}
+	comment := "// "
+	switch {
+	case strings.HasSuffix(path, ".md"), strings.HasSuffix(path, ".txt"):
+		comment = ""
+	case strings.HasSuffix(path, ".css"):
+		comment = "/* "
+	case strings.HasSuffix(path, ".mod"), strings.HasSuffix(path, ".yml"), path == "LICENSE":
+		comment = "# "
+	}
+	head := fmt.Sprintf("diff --git a/%s b/%s\n", old, path)
+	switch ch.Status {
+	case 'A':
+		return head + "new file mode 100644\n--- /dev/null\n+++ b/" + path + "\n@@ -0,0 +1,3 @@\n+" + comment + subject + "\n+\n+" + comment + "(new in this commit)\n"
+	case 'D':
+		return head + "deleted file mode 100644\n--- a/" + old + "\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-" + comment + "no longer needed\n-\n"
+	case 'R':
+		return head + fmt.Sprintf("similarity index %d%%\nrename from %s\nrename to %s\n", ch.Score, old, path)
+	}
+	return head + "--- a/" + old + "\n+++ b/" + path + "\n@@ -8,6 +8,7 @@\n \n " + comment + "…\n-" + comment + "TODO: " + strings.ToLower(subject) + "\n+" + comment + subject + "\n+" + comment + "(changed in this commit)\n \n"
+}
+
 // Status implements Source.
 func (d *Demo) Status(context.Context) (git.Status, error) {
 	d.mu.Lock()

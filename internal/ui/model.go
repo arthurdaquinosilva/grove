@@ -128,11 +128,13 @@ type Model struct {
 	branchTab    int // the Branches sub-tab: local, remote, tags, remotes
 	branchCurs   [4]widget.Cursor
 	stashDetails map[string]*commitDetail
-	copied       []string // commits copied for cherry-picking (C), oldest first when pasted
-	line         int      // the selected line in the Changes detail, for line staging
-	lineMode     bool     // the Changes detail selects lines, not hunks
-	conflict     int      // the selected conflict in a conflicted file
-	running      string   // the command running now
+	cfiles       [numTabs]commitFiles   // a commit's files, open in place of a list
+	changeDiffs  map[string]*changeDiff // a file's diff within a commit
+	copied       []string               // commits copied for cherry-picking (C), oldest first when pasted
+	line         int                    // the selected line in the Changes detail, for line staging
+	lineMode     bool                   // the Changes detail selects lines, not hunks
+	conflict     int                    // the selected conflict in a conflicted file
+	running      string                 // the command running now
 	log          []logEntry
 	showLog      bool
 	logScroll    int
@@ -147,7 +149,7 @@ func New(opts Options) Model {
 	m := Model{
 		version: opts.Version, clock: opts.Now, interval: opts.Interval, src: opts.Source,
 		details: map[string]*commitDetail{}, diffs: map[string]*fileDiff{}, learn: viewport.New(0, 0),
-		lost: map[string]bool{}, stashDetails: map[string]*commitDetail{},
+		lost: map[string]bool{}, stashDetails: map[string]*commitDetail{}, changeDiffs: map[string]*changeDiff{},
 	}
 	for i := range m.panes {
 		m.panes[i].anchor = -1
@@ -237,6 +239,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.details[msg.id] = msg.d
 		}
+		return m, m.ensureChangeDiff()
+	case changeDiffMsg:
+		m.changeDiffs[msg.key] = msg.d
 		return m, nil
 	case opMsg:
 		return m.applyOp(msg)

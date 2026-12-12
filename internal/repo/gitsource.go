@@ -418,6 +418,25 @@ func (g *Git) Changes(ctx context.Context, from, to string) ([]git.Change, error
 	return git.ParseDiffTree(out), nil
 }
 
+// ChangeDiff implements Source.
+func (g *Git) ChangeDiff(ctx context.Context, from, to string, ch git.Change) (git.FileDiff, error) {
+	args := []string{"diff-tree", "-p", "--no-color", "--no-ext-diff", "--no-commit-id", "--src-prefix=a/", "--dst-prefix=b/"}
+	if ch.OldPath != "" {
+		args = append(args, "-M")
+	}
+	if from == "" {
+		args = append(args, "--root", to)
+	} else {
+		args = append(args, from, to)
+	}
+	args = append(args, "--", ch.Path)
+	if ch.OldPath != "" {
+		args = append(args, ch.OldPath)
+	}
+	out, cut, err := g.r.RunLimit(ctx, DiffMax, args...)
+	return parseDiff(out, cut), err
+}
+
 // Status implements Source.
 func (g *Git) Status(ctx context.Context) (git.Status, error) {
 	out, err := g.r.Run(ctx, nil, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all")

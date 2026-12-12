@@ -27,7 +27,8 @@ grove uses lazygit's keys (`?` lists them all) and explains each thing it shows.
 
 - **Graph** (1): every branch's history in lanes, newest first. The side panel shows the selected commit exactly
   as git stores it (its tree, parents, author and committer lines), the top of its tree with blob ids and sizes,
-  and the files it changed. On a commit: reword (`r`), squash (`s`), fixup (`f`), drop (`d`), edit (`e`), move
+  and the files it changed. `enter` lists a commit's files and `enter` on a file shows its diff, as in lazygit
+  (also in the Reflog and Stash); `esc` steps back. On a commit: reword (`r`), squash (`s`), fixup (`f`), drop (`d`), edit (`e`), move
   (`ctrl+j`/`ctrl+k`), amend the staged changes into it (`A`), revert (`t`), copy and paste for cherry-pick (`C`,
   `V`), reset to it (`g`), branch or tag it (`n`, `T`), bisect (`b`).
 - **Changes** (2): every path whose HEAD, index and work tree versions differ, with all three blob ids side by

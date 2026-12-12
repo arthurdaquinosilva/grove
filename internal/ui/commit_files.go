@@ -1,0 +1,338 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/arthurdaquinosilva/grove/internal/git"
+	"github.com/arthurdaquinosilva/grove/internal/repo"
+	"github.com/arthurdaquinosilva/tuikit/chrome"
+	"github.com/arthurdaquinosilva/tuikit/format"
+	"github.com/arthurdaquinosilva/tuikit/layout"
+	"github.com/arthurdaquinosilva/tuikit/style"
+	"github.com/arthurdaquinosilva/tuikit/widget"
+)
+
+// commitFiles is lazygit's commit files panel: enter on a commit (or a
+// reflog entry, or a stash) lists the files it changed in place of the
+// list, with the selected file's diff beside it; enter on a file focuses
+// the diff, esc steps back.
+type commitFiles struct {
+	open   bool
+	id     string // the commit
+	stash  bool   // a stash entry: its detail is in stashDetails
+	label  string // "a1b2c3d Add a rate limiter", "stash@{0}"
+	cur    widget.Cursor
+	focus  bool // the diff is focused
+	scroll int
+}
+
+// changeDiff is one file's diff within a commit, as it loads.
+type changeDiff struct {
+	loading bool
+	err     error
+	d       git.FileDiff
+}
+
+type changeDiffMsg struct {
+	key string
+	d   *changeDiff
+}
+
+func (m Model) filesOpen() bool { return m.tab < numTabs && m.cfiles[m.tab].open }
+
+// openFiles opens the files of the selected commit, entry or stash.
+func (m Model) openFiles() (tea.Model, tea.Cmd) {
+	var f commitFiles
+	switch m.tab {
+	case tabGraph:
+		id := m.selectedCommitID()
+		if id == "" {
+			return m, nil
+		}
+		f = commitFiles{id: id, label: git.Short(id)}
+		if c, ok := m.index[id]; ok {
+			f.label += " " + m.commits[c].Subject
+		}
+	case tabReflog:
+		e := m.selectedReflog()
+		if e == nil {
+			return m, nil
+		}
+		f = commitFiles{id: e.ID, label: fmt.Sprintf("HEAD@{%d} %s %s", e.Index, git.Short(e.ID), e.Subject)}
+	case tabStash:
+		e := m.selectedStash()
+		if e == nil {
+			return m, nil
+		}
+		f = commitFiles{id: e.ID, stash: true, label: stashName(*e) + " " + stashText(*e)}
+	default:
+		return m, nil
+	}
+	f.open = true
+	m.cfiles[m.tab] = f
+	m.panes[m.tab].focus = false
+	return m, tea.Batch(m.ensure(), m.ensureChangeDiff())
+}
+
+// filesDetail is the commit whose files are open, and its changes.
+func (m Model) filesDetail() (*commitDetail, []git.Change) {
+	f := m.cfiles[m.tab]
+	d := m.details[f.id]
+	if f.stash {
+		d = m.stashDetails[f.id]
+	}
+	if d == nil || d.loading {
+		return d, nil
+	}
+	return d, d.changes
+}
+
+func (m Model) selectedChange() (*git.Change, string) {
+	d, chs := m.filesDetail()
+	p := m.cfiles[m.tab].cur.Pos
+	if d == nil || p < 0 || p >= len(chs) {
+		return nil, ""
+	}
+	ch := chs[p]
+	return &ch, d.against + ".." + m.cfiles[m.tab].id + ":" + ch.OldPath + ":" + ch.Path
+}
+
+// ensureChangeDiff loads the selected file's diff if it is not loaded.
+func (m Model) ensureChangeDiff() tea.Cmd {
+	if !m.filesOpen() {
+		return nil
+	}
+	ch, key := m.selectedChange()
+	if ch == nil || m.changeDiffs[key] != nil {
+		return nil
+	}
+	d, _ := m.filesDetail()
+	m.changeDiffs[key] = &changeDiff{loading: true}
+	src, from, to, c := m.src, d.against, m.cfiles[m.tab].id, *ch
+	return func() tea.Msg {
+		cx, cancel := ctx()
+		defer cancel()
+		fd, err := src.ChangeDiff(cx, from, to, c)
+		return changeDiffMsg{key, &changeDiff{d: fd, err: err}}
+	}
+}
+
+func (m Model) filesRows() int {
+	_, bh := m.bodySize()
+	return widget.TableRows(bh, 0)
+}
+
+func (m Model) viewFiles(w, h int) string {
+	f := m.cfiles[m.tab]
+	list := func(w, h int) string {
+		_, chs := m.filesDetail()
+		cols := []widget.Column{
+			{ID: 0, Title: "", Width: 8},
+			{ID: 1, Title: "PATH", Width: 12, Flex: true},
+		}
+		cell := func(i int, c widget.Column, sel bool) string {
+			ch := chs[i]
+			if c.ID == 0 {
+				return changeWord(ch.Status, sel)
+			}
+			path := repo.Clean(ch.Path)
+			if ch.OldPath != "" {
+				path = repo.Clean(ch.OldPath) + " → " + path
+			}
+			return paint(path, sel, style.S.Text.Render)
+		}
+		empty := "No files changed."
+		if d, _ := m.filesDetail(); d == nil || d.loading {
+			empty = "reading the commit …"
+		} else if d.err != nil {
+			empty = d.err.Error()
+		}
+		t := widget.Table{Columns: cols, Rows: len(chs), Cell: cell, Cursor: f.cur, Empty: empty}
+		return t.Render("Files", style.S.Muted.Render(cut(repo.Clean(f.label), max(0, w/2))), w, h, !f.focus)
+	}
+	diff := func(w, h int, focused bool) string {
+		title := "Diff"
+		if ch, _ := m.selectedChange(); ch != nil {
+			title = format.Truncate(repo.Clean(ch.Path), max(0, w-8))
+		}
+		return scrollCard(title, "", m.changeDiffLines(widget.CardInner(w)), f.scroll, w, h, focused)
+	}
+	if _, open := m.side(1, 1); open {
+		return m.master(w, h, true, list, diff)
+	}
+	if w >= sideBySide {
+		lw, dw := split(w)
+		return layout.Row(list(lw, h), diff(dw, h, f.focus))
+	}
+	if f.focus {
+		return diff(w, h, true)
+	}
+	return list(w, h)
+}
+
+// changeDiffLines draws the selected file's diff within the commit.
+func (m Model) changeDiffLines(w int) []string {
+	ch, key := m.selectedChange()
+	if ch == nil {
+		return wrap("Select a file to see what the commit changed in it.", w, style.S.Muted)
+	}
+	d := m.changeDiffs[key]
+	switch {
+	case d == nil || d.loading:
+		return []string{style.S.Muted.Render("reading git diff …")}
+	case d.err != nil:
+		return wrap(d.err.Error(), w, style.FG(colDel()))
+	}
+	var out []string
+	old, now := short(ch.OldID), short(ch.NewID)
+	if strings.Trim(ch.OldID, "0") == "" {
+		old = style.S.Faint.Render("none")
+	}
+	if strings.Trim(ch.NewID, "0") == "" {
+		now = style.S.Faint.Render("none")
+	}
+	out = append(out, changeWord(ch.Status, false)+style.S.Muted.Render("  blob ")+old+style.S.Muted.Render(" → ")+now)
+	for _, l := range d.d.Header {
+		if strings.HasPrefix(l, "rename ") || strings.HasPrefix(l, "similarity") || strings.Contains(l, " mode ") {
+			out = append(out, style.S.Muted.Render(format.Truncate(repo.Clean(l), w)))
+		}
+	}
+	if d.d.Binary {
+		out = append(out, style.S.Muted.Render("binary file: no line diff"))
+	}
+	if d.d.Truncated {
+		out = append(out, style.FG(colMod()).Render(cut(fmt.Sprintf("! cut at %s", format.Bytes(repo.DiffMax)), w)))
+	}
+	if len(d.d.Hunks) == 0 && !d.d.Binary && ch.Status != 'R' {
+		out = append(out, style.S.Muted.Render("no line changes (a mode change, or an empty file)"))
+	}
+	for _, h := range d.d.Hunks {
+		out = append(out, "", style.FG(style.C.Accent).Render(format.Truncate(repo.Clean(h.Header), w)))
+		out = append(out, diffLines(h, w)...)
+	}
+	return out
+}
+
+// commitFilesKey handles keys while a commit's files are open.
+func (m Model) commitFilesKey(k string) (tea.Model, tea.Cmd) {
+	f := m.cfiles[m.tab]
+	_, chs := m.filesDetail()
+	if f.focus {
+		lines := m.changeDiffLines(widget.CardInner(detailWidth(m.bodyWidth())))
+		switch k {
+		case "left", "h":
+			f.focus = false
+		default:
+			if d, ok := move(k, m.detailRows(), len(lines)); ok {
+				f.scroll = clampScroll(f.scroll+d, len(lines), m.detailRows())
+			}
+		}
+		m.cfiles[m.tab] = f
+		return m, nil
+	}
+	if d, ok := move(k, m.filesRows(), len(chs)); ok {
+		f.cur.Move(d, len(chs), m.filesRows())
+		f.scroll = 0
+		m.cfiles[m.tab] = f
+		return m, m.ensureChangeDiff()
+	}
+	ch, _ := m.selectedChange()
+	switch k {
+	case "enter", "right", "l":
+		if ch != nil {
+			f.focus = true
+		}
+	case "left", "h":
+		f.open = false
+	case "y":
+		if ch != nil {
+			return m.copyText("the path", ch.Path)
+		}
+	case "e", "o":
+		if ch == nil || ch.Status == 'D' {
+			return m, nil
+		}
+		if k == "e" {
+			return m.edit(ch.Path, 0)
+		}
+		return m.open(m.info.Root + "/" + ch.Path)
+	case "c":
+		if ch == nil || ch.Status == 'D' {
+			return m, nil
+		}
+		path, id, short := ch.Path, f.id, git.Short(f.id)
+		return m.confirm(fmt.Sprintf("Check out %s as it is in %s? Its uncommitted changes are lost", repo.Clean(path), short), func(m Model) (Model, tea.Cmd) {
+			return m.run("checked out "+repo.Clean(path)+" from "+short, gitCmd("checkout", id, "--", path))
+		})
+	}
+	m.cfiles[m.tab] = f
+	return m, nil
+}
+
+// filesEsc steps back one level: from the diff to the files, from the
+// files to the list. It reports whether it did anything.
+func (m *Model) filesEsc() bool {
+	if !m.filesOpen() {
+		return false
+	}
+	f := m.cfiles[m.tab]
+	if f.focus {
+		f.focus = false
+	} else {
+		f.open = false
+	}
+	m.cfiles[m.tab] = f
+	return true
+}
+
+// filesClick: a click on a file selects it, on the selected file focuses
+// its diff, and in the diff focuses it.
+func (m Model) filesClick(x, y int) (tea.Model, tea.Cmd) {
+	f := m.cfiles[m.tab]
+	wide := m.bodyWidth() >= sideBySide
+	_, x0, x1 := m.tableGeometry()
+	if (wide && x >= x1) || (!wide && f.focus) {
+		if _, key := m.selectedChange(); key != "" {
+			f.focus = true
+		}
+		m.cfiles[m.tab] = f
+		return m, nil
+	}
+	y0 := chrome.Top + 3 // the card's border, padding and titles
+	_, chs := m.filesDetail()
+	if x < x0 || x >= x1 || y < y0 || y >= y0+m.filesRows() {
+		return m, nil
+	}
+	cur := f.cur
+	cur.Scroll(len(chs), m.filesRows())
+	i := cur.Offset + y - y0
+	if i >= len(chs) {
+		return m, nil
+	}
+	if i == f.cur.Pos {
+		f.focus = true
+		m.cfiles[m.tab] = f
+		return m, nil
+	}
+	f.cur.Pos, f.focus, f.scroll = i, false, 0
+	f.cur.Scroll(len(chs), m.filesRows())
+	m.cfiles[m.tab] = f
+	return m, m.ensureChangeDiff()
+}
+
+func (m Model) bodyWidth() int {
+	bw, _ := m.bodySize()
+	return bw
+}
+
+func (m Model) filesHints() []string {
+	h := func(k, d string) string { return chrome.Hint(k, d) }
+	end := []string{h("?", "all keys"), h("q", "quit")}
+	if m.cfiles[m.tab].focus {
+		return append([]string{h("↑↓", "scroll"), h("esc", "files")}, end...)
+	}
+	return append([]string{h("↑↓", "file"), h("enter", "diff"), h("c", "check out file"), h("e", "edit"), h("esc", "back")}, end...)
+}

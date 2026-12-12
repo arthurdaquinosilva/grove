@@ -32,6 +32,9 @@ func stashText(e git.ReflogEntry) string {
 }
 
 func (m Model) viewStash(w, h int) string {
+	if m.filesOpen() {
+		return m.viewFiles(w, h)
+	}
 	p := m.panes[tabStash]
 	return m.master(w, h, p.focus, m.stashTable, func(w, h int, focused bool) string {
 		title := "Stash"

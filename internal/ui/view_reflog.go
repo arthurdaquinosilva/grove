@@ -28,6 +28,9 @@ func (m Model) selectedReflog() *git.ReflogEntry {
 }
 
 func (m Model) viewReflog(w, h int) string {
+	if m.filesOpen() {
+		return m.viewFiles(w, h)
+	}
 	p := m.panes[tabReflog]
 	return m.master(w, h, p.focus, m.reflogTable, func(w, h int, focused bool) string {
 		title := "Entry"

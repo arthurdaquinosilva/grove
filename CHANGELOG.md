@@ -26,6 +26,8 @@ The first version.
   push, pull and fetch, stashing, discarding, ignoring, continue, abort and skip, undo and redo through the reflog,
   a command log (`@`) and shell commands (`:`).
 - Staging by line, and resolving conflicts one by one (ours, theirs or both).
+- As in lazygit, enter on a commit (or a reflog entry or a stash) lists the files it changed, and enter on a
+  file shows its diff; c checks a file out as it was in that commit.
 - Clicks work as in lazygit: a row selects it, the selected row again opens its detail, and a click in a diff
   selects that line (or conflict) to stage.
 - Learn: objects, refs, the index, packfiles, merge-base, the reflog, the stash, how history is rewritten, and why

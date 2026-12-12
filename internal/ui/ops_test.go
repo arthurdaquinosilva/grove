@@ -237,3 +237,46 @@ func TestResolveAConflict(t *testing.T) {
 		t.Errorf("HEAD is not a merge: %q", got)
 	}
 }
+
+// As in lazygit: enter on a commit lists its files, enter on a file shows
+// its diff, esc steps back.
+func TestCommitFilesAndDiff(t *testing.T) {
+	s := newSandbox(t)
+	s.commit("a.txt", "one\n", "first")
+	s.write("a.txt", "one\ntwo\n")
+	s.write("b.txt", "bee\n")
+	s.git("add", ".")
+	s.git("commit", "-q", "-m", "second")
+	m := press(s.model(), "1", "enter")
+	f := m.(Model).cfiles[tabGraph]
+	if !f.open || f.focus {
+		t.Fatalf("enter did not open the files: %+v", f)
+	}
+	frame := m.View()
+	for _, want := range []string{"Files", "a.txt", "b.txt", "+two"} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("files view lacks %q:\n%s", want, frame)
+		}
+	}
+	m = press(m, "down")
+	if !strings.Contains(m.View(), "+bee") {
+		t.Errorf("no diff of b.txt:\n%s", m.View())
+	}
+	m = press(m, "enter")
+	if !m.(Model).cfiles[tabGraph].focus {
+		t.Error("enter on a file should focus its diff")
+	}
+	m = press(m, "esc")
+	if f := m.(Model).cfiles[tabGraph]; !f.open || f.focus {
+		t.Errorf("first esc: %+v", f)
+	}
+	m = press(m, "esc")
+	if m.(Model).cfiles[tabGraph].open {
+		t.Error("second esc should go back to the commits")
+	}
+	// The root commit's files, against nothing.
+	m = press(m, "down", "enter")
+	if !strings.Contains(m.View(), "+one") {
+		t.Errorf("no diff in the root commit:\n%s", m.View())
+	}
+}
