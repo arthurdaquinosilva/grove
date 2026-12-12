@@ -62,8 +62,12 @@ func (m Model) searchTexts(s searchState) []string {
 	var out []string
 	if s.files {
 		_, chs := m.filesDetail()
-		for _, ch := range chs {
-			out = append(out, ch.OldPath+" "+ch.Path)
+		for _, r := range m.fileRows() {
+			if r.file < 0 {
+				out = append(out, r.dir+"/")
+			} else {
+				out = append(out, chs[r.file].OldPath+" "+chs[r.file].Path)
+			}
 		}
 		return out
 	}
@@ -219,9 +223,8 @@ func (m Model) searchJump(dir int) (Model, tea.Cmd) {
 		return m, nil
 	case s.files:
 		f := m.cfiles[m.tab]
-		_, chs := m.filesDetail()
 		f.cur.Pos, f.scroll = row, 0
-		f.cur.Scroll(len(chs), m.filesRows())
+		f.cur.Scroll(len(m.fileRows()), m.filesRows())
 		m.cfiles[m.tab] = f
 		return m, m.ensureChangeDiff()
 	case s.detail:

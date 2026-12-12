@@ -80,6 +80,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "y  o", Desc: "copy…; open in the browser"},
 		{Keys: "ctrl+s", Desc: "filter by path or author…"},
 		{Keys: "space a", Desc: "in its files: pick for a patch"},
+		{Keys: "`", Desc: "in its files: a tree, or a list"},
 		{Keys: "ctrl+p", Desc: "the patch picked: remove, move, apply…"},
 		{Keys: "W", Desc: "compare others with it"},
 	}},

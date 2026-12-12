@@ -34,23 +34,32 @@ func (m Model) changeRows() []changeRow {
 		}
 		return rows
 	}
-	// Conflicts stay on top, as in the flat list; the rest sorted by path
-	// so each directory's files come together.
-	order := make([]int, len(files))
+	paths := make([]string, len(files))
+	for i, f := range files {
+		paths[i] = f.Path
+	}
+	// Conflicts stay on top, as in the flat list.
+	return treeOf(paths, func(i int) bool { return files[i].Conflicted() }, m.collapsed)
+}
+
+// treeOf lays paths out as a tree: a row per directory and per path,
+// sorted so each directory's paths come together, and none under a folded
+// directory. The paths top says are first stay above the rest.
+func treeOf(paths []string, top func(i int) bool, collapsed map[string]bool) []changeRow {
+	order := make([]int, len(paths))
 	for i := range order {
 		order[i] = i
 	}
 	sort.SliceStable(order, func(a, b int) bool {
-		fa, fb := files[order[a]], files[order[b]]
-		if fa.Conflicted() != fb.Conflicted() {
-			return fa.Conflicted()
+		if top != nil && top(order[a]) != top(order[b]) {
+			return top(order[a])
 		}
-		return treeLess(fa.Path, fb.Path)
+		return treeLess(paths[order[a]], paths[order[b]])
 	})
 	var rows []changeRow
 	open := []string{} // the directories of the previous row
 	for _, i := range order {
-		parts := strings.Split(files[i].Path, "/")
+		parts := strings.Split(paths[i], "/")
 		dirs := parts[:len(parts)-1]
 		// Close the directories this path is not in, open the new ones.
 		k := 0
@@ -60,7 +69,7 @@ func (m Model) changeRows() []changeRow {
 		open = open[:k]
 		hidden := false
 		for d := 0; d < k; d++ {
-			if m.collapsed[strings.Join(dirs[:d+1], "/")] {
+			if collapsed[strings.Join(dirs[:d+1], "/")] {
 				hidden = true
 			}
 		}
@@ -70,7 +79,7 @@ func (m Model) changeRows() []changeRow {
 			if !hidden {
 				rows = append(rows, changeRow{dir: path, file: -1, depth: k, name: dirs[k]})
 			}
-			if m.collapsed[path] {
+			if collapsed[path] {
 				hidden = true
 			}
 		}
@@ -208,6 +217,77 @@ func (m Model) dirLines(dir string, w int) []string {
 	}
 	out = append(out, "", heading("Keys"))
 	for _, kd := range [][2]string{{"space", "stage everything in it, or unstage it"}, {"enter", "fold or unfold it"}, {"`", "back to the flat list"}} {
+		out = append(out, style.S.Key.Render(fmt.Sprintf("%-6s", kd[0]))+style.S.Subtle.Render(format.Truncate(kd[1], max(0, w-6))))
+	}
+	return out
+}
+
+// toggleFileTree switches a commit's files between the list and the tree,
+// keeping the selected file selected.
+func (m Model) toggleFileTree() Model {
+	f := m.cfiles[m.tab]
+	keep := -1
+	if r := m.selectedFileRow(); r != nil {
+		keep = r.file
+	}
+	m.tree = !m.tree
+	f.cur.Pos = 0
+	for i, r := range m.fileRows() {
+		if keep >= 0 && r.file == keep {
+			f.cur.Pos = i
+		}
+	}
+	f.cur.Scroll(len(m.fileRows()), m.filesRows())
+	f.scroll = 0
+	m.cfiles[m.tab] = f
+	return m
+}
+
+// fileDirKey handles the keys on a directory of a commit's files.
+func (m Model) fileDirKey(k, dir string) (tea.Model, tea.Cmd) {
+	switch k {
+	case "enter", "right", "l", "left", "h":
+		if m.fcollapsed == nil {
+			m.fcollapsed = map[string]bool{}
+		}
+		fold := !m.fcollapsed[dir]
+		if k == "right" || k == "l" {
+			fold = false
+		}
+		if (k == "left" || k == "h") && m.fcollapsed[dir] {
+			f := m.cfiles[m.tab]
+			f.open = false // folded already: back to the list, as h does on a file
+			m.cfiles[m.tab] = f
+			return m, nil
+		}
+		m.fcollapsed[dir] = fold
+	case "y":
+		return m.copyText("the directory", dir)
+	case " ", "c", "e", "o":
+		m.setNote("that works on a file: select one in "+repo.Clean(dir)+"/", false)
+	case "ctrl+p":
+		return m.patchMenu()
+	}
+	return m, nil
+}
+
+// fileDirLines is the detail for a directory of a commit's files: what
+// changed in it.
+func (m Model) fileDirLines(dir string, w int) []string {
+	_, chs := m.filesDetail()
+	var in []git.Change
+	for _, ch := range chs {
+		if strings.HasPrefix(ch.Path, dir+"/") {
+			in = append(in, ch)
+		}
+	}
+	out := []string{style.S.Big.Render(format.Truncate(repo.Clean(dir)+"/", w)), ""}
+	out = append(out, style.S.Muted.Render(format.Truncate(plural(len(in), "file changed", "files changed")+" in it", w)), "")
+	for _, ch := range in {
+		out = append(out, changeWord(ch.Status, false)+" "+style.S.Text.Render(format.Truncate(repo.Clean(strings.TrimPrefix(ch.Path, dir+"/")), max(0, w-9))))
+	}
+	out = append(out, "", heading("Keys"))
+	for _, kd := range [][2]string{{"enter", "fold or unfold it"}, {"y", "copy its path"}, {"`", "back to the flat list"}} {
 		out = append(out, style.S.Key.Render(fmt.Sprintf("%-6s", kd[0]))+style.S.Subtle.Render(format.Truncate(kd[1], max(0, w-6))))
 	}
 	return out

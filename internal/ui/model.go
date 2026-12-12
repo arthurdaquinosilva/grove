@@ -155,6 +155,7 @@ type Model struct {
 	recentFirst  bool                   // branches and tags sorted by date, not name (s)
 	tree         bool                   // the Changes list as a tree (`)
 	collapsed    map[string]bool        // directories folded in the tree
+	fcollapsed   map[string]bool        // directories folded in a commit's files
 	running      string                 // the command running now
 	log          []logEntry
 	showLog      bool
