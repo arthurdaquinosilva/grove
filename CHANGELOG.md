@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
 ### Added
 - Search: `/` searches the list or detail where the keys are; `n` and `N` go to the next and previous match.
 - Graph: `ctrl+s` filters by path or author (git log's own filter, parents rewritten); `W` marks a commit to
@@ -69,5 +71,6 @@ The first version.
   rebase to-do lists name commits by full id and keep each subject to one line, so a commit message cannot add
   steps to a rebase.
 
-[Unreleased]: https://github.com/arthurdaquinosilva/grove/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/arthurdaquinosilva/grove/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/arthurdaquinosilva/grove/releases/tag/v0.1.0
