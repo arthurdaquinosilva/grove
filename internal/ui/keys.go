@@ -84,6 +84,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "ctrl+p", Desc: "the patch picked: remove, move, apply…"},
 		{Keys: "W", Desc: "compare others with it"},
 		{Keys: "B", Desc: "mark as a rebase's base: r moves only what is above"},
+		{Keys: "i", Desc: "interactive rebase down to it: plan steps, then run"},
 	}},
 	{Title: "Branches", Items: []chrome.Binding{
 		{Keys: "space", Desc: "check out"},
@@ -162,6 +163,9 @@ func (m Model) baseHints() []string {
 	}
 	if m.showLog {
 		return append([]string{h("↑↓", "scroll"), h("esc", "close")}, end...)
+	}
+	if m.irebase != nil && m.tab == tabGraph && m.failure == nil && m.menu == nil && !m.filesOpen() {
+		return irebaseHints()
 	}
 	if m.failure != nil {
 		hs := []string{h("↑↓", "scroll"), h("esc", "close")}
@@ -362,6 +366,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.logScroll = clampScroll(m.logScroll+d, len(m.logLines(widget.CardInner(detailWidth(m.bodyW())))), m.detailRows())
 		}
 		return m, nil
+	}
+	if m.irebase != nil && m.tab == tabGraph && !m.help && m.plan == nil && !m.filesOpen() {
+		if mm, cmd, ok := m.irebaseKey(k); ok {
+			return mm, cmd
+		}
 	}
 	switch k {
 	case "q":

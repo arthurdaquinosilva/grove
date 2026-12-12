@@ -99,6 +99,7 @@ var screens = []struct{ name, keys string }{
 	{"graph-files", "1 down enter"},
 	{"graph-files-diff", "1 down enter down enter"},
 	{"graph-files-tree", "1 down enter `"},
+	{"graph-irebase", "1 down i home d"},
 	{"changes", "2"},
 	{"changes-hunks", "2 enter down"},
 	{"changes-untracked", "2 end"},

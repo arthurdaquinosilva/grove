@@ -150,6 +150,7 @@ type Model struct {
 	filter       repo.Filter            // what the graph is narrowed to (ctrl+s)
 	compare      string                 // the commit marked with W, to diff others against
 	base         string                 // the commit marked with B: a rebase replays only the commits above it
+	irebase      *irebase               // the interactive rebase being planned (i)
 	patch        *customPatch           // lines picked from a commit (space in its diff), for ctrl+p
 	diffOpt      repo.DiffOptions       // whitespace and context (ctrl+w, { })
 	fileFilter   fileFilter             // which changed files the Changes list shows (ctrl+b)

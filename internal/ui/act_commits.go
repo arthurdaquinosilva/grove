@@ -77,6 +77,8 @@ func (m Model) commitsKey(k string) (Model, tea.Cmd) {
 	subj := cut(repo.Clean(c.Subject), 40)
 	head, src := m.info.Head, m.src
 	switch k {
+	case "i":
+		return m.startIrebase(id)
 	case " ":
 		if id == head {
 			return m, nil

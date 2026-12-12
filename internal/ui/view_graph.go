@@ -102,6 +102,9 @@ func (m Model) viewGraph(w, h int) string {
 	if m.filesOpen() {
 		return m.viewFiles(w, h)
 	}
+	if m.irebase != nil {
+		return m.viewIrebase(w, h)
+	}
 	p := m.panes[tabGraph]
 	return m.master(w, h, p.focus, m.graphTable, func(w, h int, focused bool) string {
 		id := m.selectedCommitID()
