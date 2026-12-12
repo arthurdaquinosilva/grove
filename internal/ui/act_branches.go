@@ -20,15 +20,17 @@ const (
 	subRemote
 	subTags
 	subRemotes
+	subWorktrees
+	subSubmodules
 	numSub
 )
 
-var subNames = [numSub]string{"Local", "Remote", "Tags", "Remotes"}
+var subNames = [numSub]string{"Local", "Remote", "Tags", "Remotes", "Worktrees", "Submodules"}
 
 // branchRefs are the refs the current sub-tab lists.
 func (m Model) branchRefs() []git.Ref {
-	kind := map[int]git.RefKind{subLocal: git.Branch, subRemote: git.Remote, subTags: git.Tag}[m.branchTab]
-	if m.branchTab == subRemotes {
+	kind, ok := map[int]git.RefKind{subLocal: git.Branch, subRemote: git.Remote, subTags: git.Tag}[m.branchTab]
+	if !ok {
 		return nil
 	}
 	var out []git.Ref
@@ -41,8 +43,13 @@ func (m Model) branchRefs() []git.Ref {
 }
 
 func (m Model) branchLen() int {
-	if m.branchTab == subRemotes {
+	switch m.branchTab {
+	case subRemotes:
 		return len(m.remotes)
+	case subWorktrees:
+		return len(m.worktrees)
+	case subSubmodules:
+		return len(m.submodules)
 	}
 	return len(m.branchRefs())
 }
@@ -82,8 +89,13 @@ func (m Model) splitRemote(short string) (remote, branch string) {
 }
 
 func (m Model) branchesKey(k string) (Model, tea.Cmd) {
-	if m.branchTab == subRemotes {
+	switch m.branchTab {
+	case subRemotes:
 		return m.remotesKey(k)
+	case subWorktrees:
+		return m.worktreesKey(k)
+	case subSubmodules:
+		return m.submodulesKey(k)
 	}
 	if k == "c" && m.branchTab == subLocal {
 		return m.ask("Check out branch", "", func(m Model, name string) (Model, tea.Cmd) {

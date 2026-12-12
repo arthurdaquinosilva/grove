@@ -86,6 +86,9 @@ var helpGroups = []chrome.Group{
 		{Keys: "g", Desc: "reset to it…"},
 		{Keys: "o  y", Desc: "pull request; copy the name"},
 		{Keys: "n d e f", Desc: "Remotes: add, remove, edit, fetch"},
+		{Keys: "space n d", Desc: "Worktrees: open in grove, add, remove"},
+		{Keys: "space u U", Desc: "Submodules: open, update one, update all"},
+		{Keys: "n e d", Desc: "Submodules: add, change URL, remove"},
 	}},
 	{Title: "Reflog and Stash", Items: []chrome.Binding{
 		{Keys: "space", Desc: "Reflog: check out; Stash: apply"},
@@ -161,6 +164,10 @@ func (m Model) baseHints() []string {
 		switch m.branchTab {
 		case subRemotes:
 			return append([]string{h("n", "add"), h("d", "remove"), h("e", "edit url"), h("f", "fetch"), h("[ ]", "tabs")}, end...)
+		case subWorktrees:
+			return append([]string{h("space", "open"), h("n", "new"), h("d", "remove"), h("[ ]", "tabs")}, end...)
+		case subSubmodules:
+			return append([]string{h("space", "open"), h("u", "update"), h("n", "add"), h("d", "remove"), h("[ ]", "tabs")}, end...)
 		case subTags:
 			return append([]string{h("space", "checkout"), h("n", "new"), h("d", "delete"), h("P", "push tag"), h("[ ]", "tabs")}, end...)
 		}
@@ -299,6 +306,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.setNote("stopped comparing", false)
 		case !m.filter.Empty() && !p.focus && m.tab == tabGraph:
 			return m.setFilter(repo.Filter{})
+		case !p.focus && len(m.parents) > 0:
+			return m.back()
 		default:
 			p.focus = false
 		}

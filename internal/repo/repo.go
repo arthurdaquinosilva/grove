@@ -113,6 +113,13 @@ type Source interface {
 	Stashes(ctx context.Context) ([]git.ReflogEntry, error)
 	// Remotes lists the configured remotes.
 	Remotes(ctx context.Context) ([]git.RemoteConfig, error)
+	// Worktrees lists the repository's work trees, the main one first.
+	Worktrees(ctx context.Context) ([]git.Worktree, error)
+	// Submodules lists the submodules the index records.
+	Submodules(ctx context.Context) ([]git.Submodule, error)
+	// Open reads another repository: a worktree or a submodule (dir
+	// relative to the root, or absolute).
+	Open(dir string) (Source, Info, error)
 	// Editor is the editor git would open: GIT_EDITOR, core.editor,
 	// VISUAL, EDITOR, then vi.
 	Editor(ctx context.Context) (string, error)
@@ -165,3 +172,8 @@ func drop(r rune) bool {
 	}
 	return false
 }
+
+var (
+	_ Source = (*Git)(nil)
+	_ Source = (*Demo)(nil)
+)

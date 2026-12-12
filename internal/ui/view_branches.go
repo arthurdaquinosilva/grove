@@ -42,8 +42,8 @@ func (m Model) viewBranches(w, h int) string {
 		title := "Branch"
 		if r := m.selectedRef(); r != nil {
 			title = format.Truncate(kindName(r.Kind), w)
-		} else if m.branchTab == subRemotes {
-			title = "Remote"
+		} else {
+			title = map[int]string{subRemotes: "Remote", subWorktrees: "Worktree", subSubmodules: "Submodule"}[m.branchTab]
 		}
 		return scrollCard(title, "", m.branchDetail(widget.CardInner(w)), p.scroll, w, h, focused)
 	})
@@ -85,8 +85,10 @@ func count(n int) string {
 	return fmt.Sprintf("%.1fM", float64(n)/1e6)
 }
 
-// subTabs draws the sub-tab names, the current one bold: the card's info.
-func (m Model) subTabs() string {
+// subTabs draws the sub-tab names, the current one bold: the card's info
+// in a card w wide. When they do not all fit, the current one alone, with
+// where it is among them.
+func (m Model) subTabs(w int) string {
 	var parts []string
 	for i, n := range subNames {
 		if i == m.branchTab {
@@ -95,13 +97,23 @@ func (m Model) subTabs() string {
 			parts = append(parts, style.S.Muted.Render(n))
 		}
 	}
-	return strings.Join(parts, style.S.Faint.Render(" · ")) + style.S.Faint.Render("  [ ]")
+	full := strings.Join(parts, style.S.Faint.Render(" · ")) + style.S.Faint.Render("  [ ]")
+	// The title "Branches" and the card's corners take about 16 cells.
+	if layout.Width(full) <= w-16 {
+		return full
+	}
+	return style.S.Faint.Render("[ ") + style.S.Title.Render(subNames[m.branchTab]) + style.S.Faint.Render(fmt.Sprintf(" ]  %d/%d", m.branchTab+1, numSub))
 }
 
 // branchDetail is the detail of the selected ref or remote.
 func (m Model) branchDetail(w int) []string {
-	if m.branchTab == subRemotes {
+	switch m.branchTab {
+	case subRemotes:
 		return m.remoteLines(w)
+	case subWorktrees:
+		return m.worktreeLines(w)
+	case subSubmodules:
+		return m.submoduleLines(w)
 	}
 	return m.refLines(w)
 }
@@ -126,7 +138,7 @@ func (m Model) remoteTable(w, h int) string {
 	}
 	t := widget.Table{Columns: cols, Rows: len(m.remotes), Cell: cell, Cursor: m.panes[tabBranches].cur,
 		Empty: "No remotes: n adds one (git remote add)."}
-	return t.Render("Branches", m.subTabs(), w, h, !m.panes[tabBranches].focus)
+	return t.Render("Branches", m.subTabs(w), w, h, !m.panes[tabBranches].focus)
 }
 
 // remoteBranches are the remote-tracking branches of remote.
@@ -167,8 +179,13 @@ func (m Model) remoteLines(w int) []string {
 }
 
 func (m Model) branchTable(w, h int) string {
-	if m.branchTab == subRemotes {
+	switch m.branchTab {
+	case subRemotes:
 		return m.remoteTable(w, h)
+	case subWorktrees:
+		return m.worktreeTable(w, h)
+	case subSubmodules:
+		return m.submoduleTable(w, h)
 	}
 	refs := m.branchRefs()
 	nw := 8
@@ -217,7 +234,7 @@ func (m Model) branchTable(w, h int) string {
 	empty := map[int]string{subLocal: "No branches yet: the first commit creates one.",
 		subRemote: "No remote-tracking branches: git fetch makes them (f).", subTags: "No tags: n tags HEAD."}[m.branchTab]
 	t := widget.Table{Columns: cols, Rows: len(refs), Cell: cell, Cursor: m.panes[tabBranches].cur, Empty: empty}
-	return t.Render("Branches", m.subTabs(), w, h, !m.panes[tabBranches].focus)
+	return t.Render("Branches", m.subTabs(w), w, h, !m.panes[tabBranches].focus)
 }
 
 // refLines is the detail of the selected ref, with the previews it

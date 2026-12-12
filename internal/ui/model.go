@@ -98,15 +98,18 @@ type Model struct {
 	stamp   string
 	busy    bool // a reload is running
 
-	commits []git.Commit
-	rows    []graph.Row
-	index   map[string]int       // commit id → position in commits
-	refsAt  map[string][]git.Ref // commit id → refs pointing at it
-	refs    []git.Ref            // in display order
-	reflog  []git.ReflogEntry
-	lost    map[string]bool // commits only the reflog reaches
-	stashes []git.ReflogEntry
-	remotes []git.RemoteConfig
+	commits    []git.Commit
+	rows       []graph.Row
+	index      map[string]int       // commit id → position in commits
+	refsAt     map[string][]git.Ref // commit id → refs pointing at it
+	refs       []git.Ref            // in display order
+	reflog     []git.ReflogEntry
+	lost       map[string]bool // commits only the reflog reaches
+	stashes    []git.ReflogEntry
+	remotes    []git.RemoteConfig
+	worktrees  []git.Worktree
+	submodules []git.Submodule
+	parents    []parentRepo // the repositories grove came from into a submodule
 
 	status     *git.Status
 	statusErr  error
@@ -126,7 +129,7 @@ type Model struct {
 	learn    viewport.Model
 
 	branchTab    int // the Branches sub-tab: local, remote, tags, remotes
-	branchCurs   [4]widget.Cursor
+	branchCurs   [numSub]widget.Cursor
 	stashDetails map[string]*commitDetail
 	cfiles       [numTabs]commitFiles   // a commit's files, open in place of a list
 	changeDiffs  map[string]*changeDiff // a file's diff within a commit
@@ -229,6 +232,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case repoMsg:
+		if msg.src != m.src {
+			return m, nil // from a repository grove has left
+		}
 		m.busy = false
 		if msg.filter != m.filter {
 			// Read before the filter changed: read again.
@@ -238,6 +244,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.apply(msg)
 		return m, m.ensure()
 	case statusMsg:
+		if msg.src != m.src {
+			return m, nil
+		}
 		m.statusBusy = false
 		m.applyStatus(msg)
 		return m, m.ensure()
@@ -266,6 +275,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return msg.then(m, msg.msg)
 	case diffMsg:
+		if msg.src != m.src {
+			return m, nil
+		}
 		m.diffs[msg.path] = msg.d
 		m.clampHunk()
 		return m, nil
@@ -299,6 +311,7 @@ func (m *Model) apply(r repoMsg) {
 	git.SetAbbrev(r.info.Abbrev)
 	m.commits, m.reflog, m.lost = r.commits, r.reflog, r.lost
 	m.stashes, m.remotes = r.stashes, r.remotes
+	m.worktrees, m.submodules = r.worktrees, r.submodules
 	m.index = make(map[string]int, len(m.commits))
 	gc := make([]graph.Commit, len(m.commits))
 	for i, c := range m.commits {
@@ -445,7 +458,12 @@ func (m Model) header() chrome.Header {
 		} else if m.loaded {
 			where += style.S.Muted.Render(" · no commits")
 		}
-		status = []string{style.S.Subtle.Render(r.Name), where, m.stateItem()}
+		name := style.S.Subtle.Render(r.Name)
+		if len(m.parents) > 0 {
+			// In a submodule: where it sits, and that esc goes back.
+			name = style.S.Muted.Render(m.parents[len(m.parents)-1].name+" › ") + name
+		}
+		status = []string{name, where, m.stateItem()}
 	}
 	return chrome.Header{Logo: logo, Tabs: tabs, Active: active, Status: status}
 }

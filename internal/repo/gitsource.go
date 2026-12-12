@@ -17,8 +17,9 @@ import (
 
 // Git is a Source backed by the git command.
 type Git struct {
-	r      git.Runner
-	gitDir string
+	r         git.Runner
+	gitDir    string
+	commonDir string // where refs live: gitDir, or the main one's for a linked worktree
 
 	once  sync.Once
 	oldAB bool // this git lacks %(ahead-behind:…)
@@ -46,7 +47,7 @@ func OpenTraced(dir string, trace func(git.Call)) (*Git, Info, error) {
 	} else if v, ok := git.ParseVersion(line); ok && git.Older(v, git.MinVersion) {
 		return nil, Info{}, &OldGitError{Have: v, Need: git.MinVersion}
 	}
-	out, err := r.Run(ctx, nil, "rev-parse", "--show-toplevel", "--absolute-git-dir")
+	out, err := r.Run(ctx, nil, "rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir")
 	if err != nil {
 		if errors.Is(err, git.ErrNotFound) {
 			return nil, Info{}, err
@@ -54,10 +55,18 @@ func OpenTraced(dir string, trace func(git.Call)) (*Git, Info, error) {
 		return nil, Info{}, ErrNotRepo
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(lines) != 2 {
+	if len(lines) != 3 {
 		return nil, Info{}, ErrNotRepo // a bare repository, or inside .git
 	}
-	g := &Git{r: git.Runner{Dir: lines[0], Trace: trace}, gitDir: lines[1]}
+	// --git-common-dir is relative to where git ran unless absolute
+	// (--path-format=absolute needs git 2.31).
+	common := lines[2]
+	if !filepath.IsAbs(common) {
+		if abs, err := filepath.Abs(filepath.Join(dir, common)); err == nil {
+			common = abs
+		}
+	}
+	g := &Git{r: git.Runner{Dir: lines[0], Trace: trace}, gitDir: lines[1], commonDir: common}
 	info, err := g.Info(ctx)
 	return g, info, err
 }
@@ -103,14 +112,27 @@ func (g *Git) state() string {
 // so it is cheap even in a huge repository.
 func (g *Git) Stamp() string {
 	var b strings.Builder
-	for _, f := range []string{"HEAD", "index", "packed-refs", "logs/HEAD", "FETCH_HEAD", "ORIG_HEAD", "MERGE_HEAD", "rebase-merge", "rebase-apply",
-		"CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "logs/refs/stash"} {
-		if fi, err := os.Stat(filepath.Join(g.gitDir, f)); err == nil {
-			fmt.Fprintf(&b, "%s:%d:%d;", f, fi.Size(), fi.ModTime().UnixNano())
+	stat := func(dir string, files ...string) {
+		for _, f := range files {
+			if fi, err := os.Stat(filepath.Join(dir, f)); err == nil {
+				fmt.Fprintf(&b, "%s:%d:%d;", f, fi.Size(), fi.ModTime().UnixNano())
+			}
 		}
 	}
+	// This work tree's own files, then the shared ones: in a linked
+	// worktree, refs, packed-refs and the stash live in the main .git.
+	stat(g.gitDir, "HEAD", "index", "logs/HEAD", "FETCH_HEAD", "ORIG_HEAD", "MERGE_HEAD", "rebase-merge", "rebase-apply",
+		"CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG")
+	common := g.commonDir
+	if common == "" {
+		common = g.gitDir
+	}
+	stat(common, "packed-refs", "logs/refs/stash", "worktrees")
+	if common != g.gitDir {
+		stat(common, "FETCH_HEAD")
+	}
 	n := 0
-	_ = filepath.WalkDir(filepath.Join(g.gitDir, "refs"), func(_ string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(filepath.Join(common, "refs"), func(_ string, d fs.DirEntry, err error) error {
 		if err != nil || n > 5000 {
 			return filepath.SkipDir
 		}
@@ -551,4 +573,61 @@ func (g *Git) CreateBranch(ctx context.Context, name, id string) error {
 	}
 	_, err := g.r.Run(ctx, nil, "branch", name, id)
 	return err
+}
+
+// Worktrees implements Source.
+func (g *Git) Worktrees(ctx context.Context) ([]git.Worktree, error) {
+	out, err := g.r.Run(ctx, nil, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	return git.ParseWorktrees(out), nil
+}
+
+// Submodules implements Source: the gitlinks in the index, named and
+// located by .gitmodules, with what each has checked out.
+func (g *Git) Submodules(ctx context.Context) ([]git.Submodule, error) {
+	out, err := g.r.Run(ctx, nil, "ls-files", "-s", "-z")
+	if err != nil {
+		return nil, err
+	}
+	links := git.ParseGitlinks(out)
+	if len(links) == 0 {
+		return nil, nil
+	}
+	// No .gitmodules, or no submodule in it, makes git config fail.
+	cfg, _ := g.r.Run(ctx, nil, "config", "-z", "--file", filepath.Join(g.r.Dir, ".gitmodules"), "--get-regexp", `^submodule\.`)
+	names, paths, urls := git.ParseSubmoduleConfig(cfg)
+	nameOf := map[string]string{}
+	for _, n := range names {
+		nameOf[paths[n]] = n
+	}
+	subs := make([]git.Submodule, 0, len(links))
+	for _, l := range links {
+		s := git.Submodule{Name: nameOf[l.Path], Path: l.Path, Recorded: l.ID}
+		if s.Name == "" {
+			s.Name = l.Path
+		}
+		s.URL = urls[s.Name]
+		dir := filepath.Join(g.r.Dir, filepath.FromSlash(l.Path))
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			r := git.Runner{Dir: dir, Trace: g.r.Trace}
+			s.Head, _ = r.Line(ctx, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+		}
+		subs = append(subs, s)
+	}
+	return subs, nil
+}
+
+// Open implements Source: another repository on this machine (a
+// worktree, a submodule), read the same way.
+func (g *Git) Open(dir string) (Source, Info, error) {
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(g.r.Dir, filepath.FromSlash(dir))
+	}
+	s, info, err := OpenTraced(dir, g.r.Trace)
+	if err != nil {
+		return nil, Info{}, err
+	}
+	return s, info, nil
 }

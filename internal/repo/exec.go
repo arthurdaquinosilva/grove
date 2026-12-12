@@ -318,3 +318,24 @@ func (g *Git) Editor(ctx context.Context) (string, error) {
 
 // Editor implements Source.
 func (d *Demo) Editor(context.Context) (string, error) { return "", ErrDemo }
+
+// Worktrees implements Source: the main work tree, and a second one
+// where the README typo fix was made.
+func (d *Demo) Worktrees(context.Context) ([]git.Worktree, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return []git.Worktree{
+		{Path: "/home/ana/src/lantern", Head: d.refs["refs/heads/"+d.head], Branch: d.head},
+		{Path: "/home/ana/src/lantern-typo", Head: d.refs["refs/heads/fix/readme-typo"], Branch: "fix/readme-typo"},
+	}, nil
+}
+
+// Submodules implements Source: the protocol definitions, shared with
+// the other lantern services, one commit behind what is checked out.
+func (d *Demo) Submodules(context.Context) ([]git.Submodule, error) {
+	return []git.Submodule{{Name: "proto", Path: "proto", URL: "git@github.com:lantern-dev/proto.git",
+		Recorded: fakeID("proto", "v3"), Head: fakeID("proto", "v4")}}, nil
+}
+
+// Open implements Source: the demo has nothing else to open.
+func (d *Demo) Open(string) (Source, Info, error) { return nil, Info{}, ErrDemo }

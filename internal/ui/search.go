@@ -81,11 +81,22 @@ func (m Model) searchTexts(s searchState) []string {
 			out = append(out, f.OldPath+" "+f.Path)
 		}
 	case tabBranches:
-		if m.branchTab == subRemotes {
+		switch m.branchTab {
+		case subRemotes:
 			for _, r := range m.remotes {
 				out = append(out, r.Name+" "+r.FetchURL+" "+r.PushURL)
 			}
-			break
+			return out
+		case subWorktrees:
+			for _, w := range m.worktrees {
+				out = append(out, w.Branch+" "+w.Path+" "+w.Head)
+			}
+			return out
+		case subSubmodules:
+			for _, s := range m.submodules {
+				out = append(out, s.Name+" "+s.Path+" "+s.URL)
+			}
+			return out
 		}
 		for _, r := range m.branchRefs() {
 			out = append(out, r.Short+" "+r.Upstream+" "+r.Subject+" "+r.Commit)
