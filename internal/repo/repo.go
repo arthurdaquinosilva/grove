@@ -8,6 +8,7 @@ package repo
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"unicode"
@@ -35,6 +36,24 @@ var ErrNotRepo = errors.New("not a git repository")
 type Query struct {
 	Include, Exclude []string
 	Max              int // 0 for no limit
+}
+
+// DiffOptions change how a diff is drawn: as lazygit's ctrl+w and { }.
+type DiffOptions struct {
+	IgnoreSpace bool // git diff --ignore-all-space
+	Context     int  // lines of context around a change; 0 for git's own (3)
+}
+
+// args are o as git diff options.
+func (o DiffOptions) args() []string {
+	var a []string
+	if o.IgnoreSpace {
+		a = append(a, "--ignore-all-space")
+	}
+	if o.Context > 0 {
+		a = append(a, fmt.Sprintf("--unified=%d", o.Context))
+	}
+	return a
 }
 
 // Filter narrows the graph to the commits that touched Path or whose
@@ -93,12 +112,12 @@ type Source interface {
 	Changes(ctx context.Context, from, to string) ([]git.Change, error)
 	// ChangeDiff is the diff of one change between from and to, as
 	// Changes listed it; from "" means to is a root commit.
-	ChangeDiff(ctx context.Context, from, to string, ch git.Change) (git.FileDiff, error)
+	ChangeDiff(ctx context.Context, from, to string, ch git.Change, o DiffOptions) (git.FileDiff, error)
 
 	Status(ctx context.Context) (git.Status, error)
 	// Diff is a path's staged (HEAD to index) or unstaged (index to work
 	// tree) diff; for an untracked path, the whole file as added.
-	Diff(ctx context.Context, f git.FileStatus, staged bool) (git.FileDiff, error)
+	Diff(ctx context.Context, f git.FileStatus, staged bool, o DiffOptions) (git.FileDiff, error)
 	// HashWork is the blob id the work tree's version of path would get if
 	// it were added, or "" when there is none.
 	HashWork(ctx context.Context, path string) (string, error)

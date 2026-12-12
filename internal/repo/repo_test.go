@@ -186,12 +186,12 @@ func TestGitSource(t *testing.T) {
 	if readme.Staged != 'M' || readme.Unstaged != 'M' || untracked.Path != "new\tfile ✓.txt" {
 		t.Errorf("status files: %+v", st.Files)
 	}
-	staged, _ := g.Diff(ctx, readme, true)
-	unstaged, _ := g.Diff(ctx, readme, false)
+	staged, _ := g.Diff(ctx, readme, true, DiffOptions{})
+	unstaged, _ := g.Diff(ctx, readme, false, DiffOptions{})
 	if len(staged.Hunks) != 1 || staged.Hunks[0].Added() != 1 || len(unstaged.Hunks) != 1 {
 		t.Errorf("diffs: %+v / %+v", staged, unstaged)
 	}
-	if d, err := g.Diff(ctx, untracked, false); err != nil || len(d.Hunks) != 1 || d.Hunks[0].Added() != 1 {
+	if d, err := g.Diff(ctx, untracked, false, DiffOptions{}); err != nil || len(d.Hunks) != 1 || d.Hunks[0].Added() != 1 {
 		t.Errorf("untracked diff: %+v %v", d, err)
 	}
 	work, _ := g.HashWork(ctx, readme.Path)
@@ -204,7 +204,7 @@ func TestGitSource(t *testing.T) {
 	if st, _ = g.Status(ctx); st.Files[0].Unstaged != '.' {
 		t.Errorf("after staging the hunk: %+v", st.Files[0])
 	}
-	staged, _ = g.Diff(ctx, st.Files[0], true)
+	staged, _ = g.Diff(ctx, st.Files[0], true, DiffOptions{})
 	if err := g.ApplyCached(ctx, staged.Patch(0), true); err != nil {
 		t.Fatalf("unstage hunk: %v", err)
 	}
@@ -321,7 +321,7 @@ func TestHugeDiffIsCut(t *testing.T) {
 	}
 	write(t, dir, "huge.txt", b.String())
 	ctx := context.Background()
-	d, err := g.Diff(ctx, git.FileStatus{Path: "huge.txt", Kind: git.Untracked}, false)
+	d, err := g.Diff(ctx, git.FileStatus{Path: "huge.txt", Kind: git.Untracked}, false, DiffOptions{})
 	if err != nil || !d.Truncated || len(d.Hunks) != 1 || d.Patch(0) != "" {
 		t.Fatalf("huge untracked diff: truncated %v, %d hunks, %v", d.Truncated, len(d.Hunks), err)
 	}
@@ -422,7 +422,7 @@ func TestPatchLines(t *testing.T) {
 	g, _, _ := Open(dir)
 	ctx := context.Background()
 	f := git.FileStatus{Path: "f.txt", Kind: git.Tracked, Staged: '.', Unstaged: 'M'}
-	d, err := g.Diff(ctx, f, false)
+	d, err := g.Diff(ctx, f, false, DiffOptions{})
 	if err != nil || len(d.Hunks) != 1 {
 		t.Fatalf("%d hunks, %v", len(d.Hunks), err)
 	}
@@ -449,7 +449,7 @@ func TestPatchLines(t *testing.T) {
 	}
 	// Now unstage just "six" from the staged diff.
 	f.Staged, f.Unstaged = 'M', 'M'
-	sd, _ := g.Diff(ctx, f, true)
+	sd, _ := g.Diff(ctx, f, true, DiffOptions{})
 	sel = map[int]bool{}
 	for j, l := range sd.Hunks[0].Lines {
 		if l == "+six" {
@@ -513,5 +513,30 @@ func TestLogFilter(t *testing.T) {
 	}
 	if cs, _ := g.Log(ctx, 0, Filter{Author: "ana", Path: "a"}); subjects(cs) != "one" {
 		t.Fatalf("both: %s", subjects(cs))
+	}
+}
+
+func TestDiffOptions(t *testing.T) {
+	dir := t.TempDir()
+	run(t, dir, "init", "-q")
+	write(t, dir, "f", "a\nb\nc\nd\ne\nf\ng\nh\ni\n")
+	run(t, dir, "add", "f")
+	run(t, dir, "commit", "-q", "-m", "one")
+	write(t, dir, "f", "a\nb\nc\nd\nE\nf\ng\nh\ni  \n")
+	g, _, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	f := git.FileStatus{Path: "f", Kind: git.Tracked, Staged: '.', Unstaged: 'M'}
+	d, _ := g.Diff(ctx, f, false, DiffOptions{})
+	if len(d.Hunks) != 1 || d.Hunks[0].Removed() != 2 {
+		t.Fatalf("default: %+v", d.Hunks)
+	}
+	if d, _ := g.Diff(ctx, f, false, DiffOptions{IgnoreSpace: true}); len(d.Hunks) != 1 || d.Hunks[0].Removed() != 1 {
+		t.Fatalf("-w: %+v", d.Hunks)
+	}
+	if d, _ := g.Diff(ctx, f, false, DiffOptions{Context: 1}); len(d.Hunks) != 2 {
+		t.Fatalf("-U1: %d hunks", len(d.Hunks))
 	}
 }

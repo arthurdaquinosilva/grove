@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/arthurdaquinosilva/grove/internal/repo"
+	"github.com/arthurdaquinosilva/tuikit/style"
 	"github.com/arthurdaquinosilva/tuikit/widget"
 )
 
@@ -82,4 +84,65 @@ func (m Model) setFilter(f repo.Filter) (Model, tea.Cmd) {
 	}
 	m.busy = true
 	return m, m.startReload()
+}
+
+// diffOption changes how diffs are read: ctrl+w ignores whitespace (or
+// stops), { and } show fewer or more lines around each change.
+func (m Model) diffOption(k string) (Model, tea.Cmd) {
+	if m.patch != nil {
+		m.setNote("a patch is being picked from these diffs: use it or reset it first (ctrl+p)", true)
+		return m, nil
+	}
+	o := m.diffOpt
+	ctx := o.Context
+	if ctx == 0 {
+		ctx = 3
+	}
+	switch k {
+	case "ctrl+w":
+		o.IgnoreSpace = !o.IgnoreSpace
+	case "{":
+		ctx = max(1, ctx-1)
+	case "}":
+		ctx = min(50, ctx+1)
+	}
+	if ctx != 3 {
+		o.Context = ctx
+	} else {
+		o.Context = 0
+	}
+	m.diffOpt = o
+	m.diffs, m.changeDiffs = map[string]*fileDiff{}, map[string]*changeDiff{}
+	note := fmt.Sprintf("diffs: %d lines of context", ctx)
+	if o.IgnoreSpace {
+		note += ", whitespace ignored (staging by hunk or line is off)"
+	}
+	m.setNote(note, false)
+	return m, tea.Batch(m.ensure(), m.ensureChangeDiff())
+}
+
+// diffOptInfo says, on a diff's card, how the diff is not git's default.
+func (m Model) diffOptInfo() string {
+	var parts []string
+	if m.diffOpt.IgnoreSpace {
+		parts = append(parts, "-w")
+	}
+	if m.diffOpt.Context > 0 {
+		parts = append(parts, fmt.Sprintf("-U%d", m.diffOpt.Context))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return style.FG(colMod()).Render(strings.Join(parts, " "))
+}
+
+// joinInfo puts two card infos side by side, either may be empty.
+func joinInfo(a, b string) string {
+	switch {
+	case a == "":
+		return b
+	case b == "":
+		return a
+	}
+	return a + style.S.Faint.Render(" · ") + b
 }

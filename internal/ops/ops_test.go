@@ -305,7 +305,7 @@ func patchSandbox(t *testing.T) (*sandbox, string, git.FileDiff) {
 	if err != nil || len(chs) != 1 {
 		t.Fatalf("changes: %v %v", chs, err)
 	}
-	d, err := s.g.ChangeDiff(context.Background(), edit+"^", edit, chs[0])
+	d, err := s.g.ChangeDiff(context.Background(), edit+"^", edit, chs[0], repo.DiffOptions{})
 	if err != nil || len(d.Hunks) < 2 {
 		t.Fatalf("diff: %d hunks, %v", len(d.Hunks), err)
 	}

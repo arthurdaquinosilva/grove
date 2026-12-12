@@ -452,8 +452,9 @@ func (g *Git) Changes(ctx context.Context, from, to string) ([]git.Change, error
 }
 
 // ChangeDiff implements Source.
-func (g *Git) ChangeDiff(ctx context.Context, from, to string, ch git.Change) (git.FileDiff, error) {
+func (g *Git) ChangeDiff(ctx context.Context, from, to string, ch git.Change, o DiffOptions) (git.FileDiff, error) {
 	args := []string{"diff-tree", "-p", "--no-color", "--no-ext-diff", "--no-commit-id", "--src-prefix=a/", "--dst-prefix=b/"}
+	args = append(args, o.args()...)
 	if ch.OldPath != "" {
 		args = append(args, "-M")
 	}
@@ -482,18 +483,19 @@ func (g *Git) Status(ctx context.Context) (git.Status, error) {
 var diffArgs = []string{"diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M"}
 
 // Diff implements Source.
-func (g *Git) Diff(ctx context.Context, f git.FileStatus, staged bool) (git.FileDiff, error) {
+func (g *Git) Diff(ctx context.Context, f git.FileStatus, staged bool, o DiffOptions) (git.FileDiff, error) {
+	base := append(append([]string(nil), diffArgs...), o.args()...)
 	if f.Kind == git.Untracked {
 		if staged {
 			return git.FileDiff{}, nil
 		}
-		out, cut, err := g.r.RunLimit(ctx, DiffMax, append(diffArgs, "--no-index", "--", os.DevNull, f.Path)...)
+		out, cut, err := g.r.RunLimit(ctx, DiffMax, append(base, "--no-index", "--", os.DevNull, f.Path)...)
 		if exitCode(err) == 1 { // --no-index exits 1 when the files differ
 			err = nil
 		}
 		return parseDiff(out, cut), err
 	}
-	args := append([]string(nil), diffArgs...)
+	args := base
 	if staged {
 		args = append(args, "--cached")
 	}

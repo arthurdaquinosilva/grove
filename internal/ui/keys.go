@@ -28,6 +28,8 @@ var helpGroups = []chrome.Group{
 		{Keys: "z  Z", Desc: "undo, redo (through the reflog)"},
 		{Keys: "m", Desc: "continue, abort or skip a rebase or merge"},
 		{Keys: "R", Desc: "refresh"},
+		{Keys: "ctrl+w", Desc: "diffs: ignore whitespace, or not"},
+		{Keys: "{ }", Desc: "diffs: less, more context"},
 		{Keys: "@", Desc: "command log: everything grove ran"},
 		{Keys: ":", Desc: "run a shell command"},
 		{Keys: "ctrl+z", Desc: "suspend grove"},
@@ -384,6 +386,9 @@ func (m Model) universalKey(k string) (Model, tea.Cmd, bool) {
 			m, cmd = m.inProgressMenu()
 			return m, cmd, true
 		}
+	case "ctrl+w", "{", "}":
+		m, cmd = m.diffOption(k)
+		return m, cmd, true
 	case "[", "]":
 		if m.tab == tabBranches {
 			d := 1

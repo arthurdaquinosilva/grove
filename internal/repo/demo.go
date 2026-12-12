@@ -645,7 +645,7 @@ func (d *Demo) Changes(_ context.Context, from, to string) ([]git.Change, error)
 
 // ChangeDiff implements Source: the demo keeps no file contents, so it
 // makes up a small diff that fits the change and the commit's subject.
-func (d *Demo) ChangeDiff(_ context.Context, _, to string, ch git.Change) (git.FileDiff, error) {
+func (d *Demo) ChangeDiff(_ context.Context, _, to string, ch git.Change, _ DiffOptions) (git.FileDiff, error) {
 	d.mu.Lock()
 	c, ok := d.byID[to]
 	d.mu.Unlock()
@@ -702,7 +702,7 @@ func (d *Demo) file(path string) *demoFile {
 }
 
 // Diff implements Source.
-func (d *Demo) Diff(_ context.Context, f git.FileStatus, staged bool) (git.FileDiff, error) {
+func (d *Demo) Diff(_ context.Context, f git.FileStatus, staged bool, _ DiffOptions) (git.FileDiff, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	df := d.file(f.Path)

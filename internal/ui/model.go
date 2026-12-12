@@ -141,6 +141,7 @@ type Model struct {
 	filter       repo.Filter            // what the graph is narrowed to (ctrl+s)
 	compare      string                 // the commit marked with W, to diff others against
 	patch        *customPatch           // lines picked from a commit (space in its diff), for ctrl+p
+	diffOpt      repo.DiffOptions       // whitespace and context (ctrl+w, { })
 	running      string                 // the command running now
 	log          []logEntry
 	showLog      bool

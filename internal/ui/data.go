@@ -182,7 +182,7 @@ type diffMsg struct {
 }
 
 func (m Model) loadDiff(f git.FileStatus) tea.Cmd {
-	src := m.src
+	src, opt := m.src, m.diffOpt
 	return func() tea.Msg {
 		c, cancel := ctx()
 		defer cancel()
@@ -200,12 +200,12 @@ func (m Model) loadDiff(f git.FileStatus) tea.Cmd {
 			return diffMsg{f.Path, d, src}
 		}
 		if f.HasStaged() {
-			if d.staged, d.err = src.Diff(c, f, true); d.err != nil {
+			if d.staged, d.err = src.Diff(c, f, true, opt); d.err != nil {
 				return diffMsg{f.Path, d, src}
 			}
 		}
 		if f.HasUnstaged() {
-			if d.unstaged, d.err = src.Diff(c, f, false); d.err != nil {
+			if d.unstaged, d.err = src.Diff(c, f, false, opt); d.err != nil {
 				return diffMsg{f.Path, d, src}
 			}
 		}

@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/arthurdaquinosilva/grove/internal/git"
+	"github.com/arthurdaquinosilva/grove/internal/repo"
 )
 
 func selectedSubject(m tea.Model) string {
@@ -130,5 +131,21 @@ func TestCompareTwoCommits(t *testing.T) {
 	m = press(m, "esc", "esc")
 	if m.(Model).compare != "" {
 		t.Fatal("esc did not stop comparing")
+	}
+}
+
+func TestDiffOptions(t *testing.T) {
+	var m tea.Model = demoModel(120, 40)
+	m = press(m, "1", "down", "enter", "enter", "}", "}")
+	if got := m.(Model).diffOpt.Context; got != 5 {
+		t.Fatalf("context %d", got)
+	}
+	m = press(m, "ctrl+w")
+	if !m.(Model).diffOpt.IgnoreSpace || !strings.Contains(view(m), "-w -U5") {
+		t.Fatal("whitespace option not shown")
+	}
+	m = press(m, "{", "{", "ctrl+w")
+	if m.(Model).diffOpt != (repo.DiffOptions{}) {
+		t.Fatalf("back to git's defaults: %+v", m.(Model).diffOpt)
 	}
 }

@@ -120,11 +120,11 @@ func (m Model) ensureChangeDiff() tea.Cmd {
 	}
 	d, _ := m.filesDetail()
 	m.changeDiffs[key] = &changeDiff{loading: true}
-	src, from, to, c := m.src, d.against, m.cfiles[m.tab].id, *ch
+	src, from, to, c, opt := m.src, d.against, m.cfiles[m.tab].id, *ch, m.diffOpt
 	return func() tea.Msg {
 		cx, cancel := ctx()
 		defer cancel()
-		fd, err := src.ChangeDiff(cx, from, to, c)
+		fd, err := src.ChangeDiff(cx, from, to, c, opt)
 		return changeDiffMsg{key, &changeDiff{d: fd, err: err}}
 	}
 }
@@ -177,7 +177,7 @@ func (m Model) viewFiles(w, h int) string {
 		if ch, _ := m.selectedChange(); ch != nil {
 			title = format.Truncate(repo.Clean(ch.Path), max(0, w-8))
 		}
-		return scrollCard(title, "", m.changeDiffLines(widget.CardInner(w)), f.scroll, w, h, focused)
+		return scrollCard(title, m.diffOptInfo(), m.changeDiffLines(widget.CardInner(w)), f.scroll, w, h, focused)
 	}
 	if _, open := m.side(1, 1); open {
 		return m.master(w, h, true, list, diff)
