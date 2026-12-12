@@ -53,7 +53,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "M", Desc: "merge conflict options…"},
 		{Keys: "ctrl+b", Desc: "show only staged, unstaged… files"},
 		{Keys: "`", Desc: "the files as a tree, or a list"},
-		{Keys: "ctrl+f", Desc: "find the commit the changes build on (to fix up)"},
+		{Keys: "ctrl+f", Desc: "find the commit to fix up"},
 	}},
 	{Title: "Changes detail", Items: []chrome.Binding{
 		{Keys: "↑↓", Desc: "select a line (or a hunk)"},
@@ -79,9 +79,9 @@ var helpGroups = []chrome.Group{
 		{Keys: "b", Desc: "bisect…"},
 		{Keys: "y  o", Desc: "copy…; open in the browser"},
 		{Keys: "ctrl+s", Desc: "filter by path or author…"},
-		{Keys: "space a", Desc: "in a commit's files, diff: pick a file, line, hunk"},
+		{Keys: "space a", Desc: "in its files: pick for a patch"},
 		{Keys: "ctrl+p", Desc: "the patch picked: remove, move, apply…"},
-		{Keys: "W", Desc: "compare: mark a commit, diff another against it"},
+		{Keys: "W", Desc: "compare others with it"},
 	}},
 	{Title: "Branches", Items: []chrome.Binding{
 		{Keys: "space", Desc: "check out"},
@@ -107,6 +107,30 @@ var helpGroups = []chrome.Group{
 		{Keys: "C", Desc: "Reflog: copy for cherry-pick"},
 		{Keys: "d  r", Desc: "Stash: drop; rename"},
 	}},
+}
+
+// helpFor is the help for the current view, as lazygit's ?: the keys
+// that work everywhere, then the view's own.
+func (m Model) helpFor() []chrome.Group {
+	want := map[tab][]string{
+		tabGraph:    {"Graph (commits)"},
+		tabChanges:  {"Changes", "Changes detail"},
+		tabBranches: {"Branches"},
+		tabReflog:   {"Reflog and Stash"},
+		tabStash:    {"Reflog and Stash"},
+	}[m.tab]
+	if want == nil {
+		return helpGroups
+	}
+	out := []chrome.Group{helpGroups[0]}
+	for _, g := range helpGroups[1:] {
+		for _, t := range want {
+			if g.Title == t {
+				out = append(out, g)
+			}
+		}
+	}
+	return out
 }
 
 var helpNote = []string{

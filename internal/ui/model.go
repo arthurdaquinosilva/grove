@@ -505,7 +505,7 @@ func (m Model) View() string {
 	hints := m.hints()
 	switch {
 	case m.help:
-		body = chrome.Help(style.S.Muted.Render("grove "+m.version), helpGroups, helpNote, bw, bh)
+		body = chrome.Help(style.S.Muted.Render("grove "+m.version), m.helpFor(), helpNote, bw, bh)
 		hints = []string{chrome.Hint("esc", "close")}
 	case m.tab == tabLearn:
 		body = widget.Card("Learn", style.S.Muted.Render(format.Percent(m.learn.ScrollPercent()*100)),

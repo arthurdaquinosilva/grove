@@ -44,16 +44,21 @@ grove uses lazygit's keys (`?` lists them all) and explains each thing it shows.
   and the files it changed. `enter` lists a commit's files and `enter` on a file shows its diff, as in lazygit
   (also in the Reflog and Stash); `esc` steps back. On a commit: reword (`r`), squash (`s`), fixup (`f`), drop (`d`), edit (`e`), move
   (`ctrl+j`/`ctrl+k`), amend the staged changes into it (`A`), revert (`t`), copy and paste for cherry-pick (`C`,
-  `V`), reset to it (`g`), branch or tag it (`n`, `T`), bisect (`b`).
+  `V`), reset to it (`g`), branch or tag it (`n`, `T`), bisect (`b`), change its author or add a co-author (`a`).
+  `ctrl+s` filters the graph by path or author; `W` marks a commit to compare others with. In a commit's files,
+  `space` picks files, lines or hunks for a custom patch, and `ctrl+p` takes it out of the commit, moves it into
+  a commit of its own or to the index, or applies it to the work tree.
 - **Changes** (2): every path whose HEAD, index and work tree versions differ, with all three blob ids side by
   side and the staged and unstaged diffs, drawn as git-split-diffs draws them: old and new side by side with line
   numbers, syntax highlighting, and the words that changed picked out (one column when the terminal is narrow). `space` stages or unstages a file, `a` everything; in the detail
   (`enter`) `space` stages single lines (`v` for a range) or hunks (`a` switches), and a conflicted file's
   conflicts are resolved one by one (`o` ours, `t` theirs, `b` both). `c` commits, `A` amends, `x` and `D`
-  discard, `s` stashes, `i` ignores.
+  discard, `s` stashes, `i` ignores. `` ` `` shows the files as a tree, `ctrl+b` only staged, unstaged,
+  tracked or untracked ones, and `ctrl+f` finds the commit your changes build on, to fix it up.
 - **Branches** (3): local branches, remote-tracking branches, tags and remotes (`[` `]` switch), how far each is
   ahead of and behind HEAD, and its upstream. Check out, create, rename, delete (locally or on the remote), merge,
-  rebase onto, fast-forward, set the upstream, push tags, add and edit remotes.
+  rebase onto, fast-forward, set the upstream, push tags, add and edit remotes. Worktrees and submodules too:
+  add, update and remove them, or open one in grove (`space`; `esc` comes back from a submodule).
 - **Reflog** (4): every place HEAD has been. Commits no branch or tag reaches any more are marked ×: only the
   reflog keeps them, and `b` puts a branch on one to keep it for good.
 - **Stash** (5): apply, pop, drop, rename, or turn a stash into a branch.
@@ -61,7 +66,8 @@ grove uses lazygit's keys (`?` lists them all) and explains each thing it shows.
   and why `git status` is slow on huge repositories.
 
 Everywhere: push (`P`), pull (`p`), fetch (`f`), undo and redo through the reflog (`z`, `Z`), continue or abort a
-rebase or merge (`m`), the command log (`@`), a shell command (`:`).
+rebase or merge (`m`), the command log (`@`), a shell command (`:`), search (`/`, then `n` `N`), diffs without
+whitespace changes or with more context (`ctrl+w`, `{` `}`), and a recent repository (`ctrl+r`).
 
 ## What will this do?
 

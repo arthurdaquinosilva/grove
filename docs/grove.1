@@ -93,6 +93,20 @@ Continue, abort or skip a rebase, merge, cherry\-pick or revert in progress.
 .B @ : R
 The command log, a shell command, refresh.
 .TP
+.B / n N
+Search the list or detail where the keys are; next and previous match;
+.B esc
+ends the search.
+.TP
+.B ctrl+w { }
+Diffs: ignore whitespace (staging by hunk or line waits meanwhile); fewer or
+more lines of context.
+.TP
+.B ctrl+r
+Switch to a repository grove opened before (listed in grove/recent under the
+user's configuration directory).
+This works outside a repository too.
+.TP
 .B ? , q ctrl+c
 Help, and quit.
 .SS Graph
@@ -104,11 +118,31 @@ fix it up into the commit below; drop it; stop at it to edit.
 .B ctrl+j ctrl+k A F S a t
 Move it down or up; amend the staged changes into it; create a
 .B fixup!
-commit for it; autosquash; reset its author; revert it.
+commit for it; autosquash; reset or set its author, or add a co\-author;
+revert it.
 .TP
 .B C V g n T b y o
 Copy for cherry\-pick, paste; reset to it (soft, mixed, or hard, previewed);
 new branch, tag; bisect; copy its id or message; open it in the browser.
+.TP
+.B ctrl+s W
+Filter the graph to the commits touching a path, or by an author; mark the
+commit to compare with, so that
+.B enter
+on another lists what differs between them.
+.TP
+.B space a ctrl+p
+In a commit's files,
+.B space
+picks a whole file for a custom patch; in a file's diff, the cursor goes from
+changed line to changed line,
+.B space
+picks one and
+.B a
+its hunk.
+.B ctrl+p
+then removes the patch from the commit, moves it into a new commit after it
+or out to the index, or applies it to the work tree, forward or in reverse.
 .SS Changes
 .TP
 .B space a c w C A
@@ -118,6 +152,15 @@ C: in your editor); amend the last commit.
 .B x D s S i e o M
 Discard the file's changes; discard or reset everything; stash; stash
 options; ignore the file; edit or open it; resolve its conflicts.
+.TP
+.B ctrl+b ` ctrl+f
+Show only staged, unstaged, tracked or untracked files; the files as a tree
+(where
+.B space
+on a directory stages all of it); find the commit the changes build on, for
+.B F
+or
+.BR A .
 .TP
 .B enter
 In the detail,
@@ -135,7 +178,8 @@ keep ours, theirs or both of the selected conflict.
 .SS Branches
 .TP
 .B [ ]
-Local branches, remote\-tracking branches, tags, remotes.
+Local branches, remote\-tracking branches, tags, remotes, worktrees,
+submodules.
 .TP
 .B space n c \- F d R
 Check out; new branch; check out by name; the previous branch; force check
@@ -145,6 +189,17 @@ out; delete (here or on the remote); rename.
 Merge into the current branch; rebase it onto this one (previewed);
 fast\-forward; set the upstream; tag; push a tag; reset to it; open a pull
 request.
+.TP
+.B w s
+A worktree for the branch; sort by name or by date.
+.TP
+.B space n d
+Worktrees: open one in grove; add one; remove or prune one.
+.TP
+.B space u U n e d
+Submodules: open one in grove
+.RB ( esc
+comes back); update it, or all of them; add one; change its URL; remove it.
 .SS Reflog and Stash
 .TP
 .B space n b g C

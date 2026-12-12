@@ -5,6 +5,25 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Search: `/` searches the list or detail where the keys are; `n` and `N` go to the next and previous match.
+- Graph: `ctrl+s` filters by path or author (git log's own filter, parents rewritten); `W` marks a commit to
+  compare with, and `enter` on another lists what differs between them.
+- Custom patches: in a commit's files, `space` picks a file, and in its diff a line (`a`: its hunk); `ctrl+p`
+  takes the patch out of the commit, moves it into a new commit after it or out to the index, applies it to the
+  work tree forward or in reverse, or copies it.
+- Branches: Worktrees and Submodules sub-tabs. Add, remove and prune worktrees (`w` on a branch adds one for it);
+  update, add, re-point and remove submodules; open either in grove (`esc` comes back from a submodule).
+  Branches and tags sort by name or date (`s`).
+- Changes: a tree view (`` ` ``), where `space` on a directory stages all of it; `ctrl+b` shows only staged,
+  unstaged, tracked or untracked files; `ctrl+f` finds the commit the changes build on, for `F` or `A`.
+- Commits: `a` resets or sets the author, or adds a Co-authored-by trailer.
+- Diffs: `ctrl+w` ignores whitespace, `{` `}` change the lines of context; the diff's card says when either is on.
+- `ctrl+r` switches to a repository grove opened before, also when started outside one.
+
+### Fixed
+- In a linked worktree, grove now notices ref changes made elsewhere: refs live in the main `.git`.
+
 ## [0.1.0] - 2026-12-12
 
 The first version.
