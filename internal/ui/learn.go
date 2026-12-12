@@ -101,6 +101,30 @@ var topics = []learn.Topic{
 			"Apply (space in the Stash view) merges those changes into the work tree and keeps the entry; pop (g) drops it when the apply succeeds. A dropped stash is unreachable but still in the object store until gc, and git fsck --unreachable can find it.",
 		},
 	},
+	{
+		Title:  "Worktrees: one repository, several checkouts",
+		Source: "git worktree list --porcelain · .git/worktrees/<name>/ · the .git file in a worktree",
+		Body: []string{
+			"git worktree add makes another directory with a branch checked out, without cloning: it shares the first one's objects and refs, so a commit made in either is in both at once. What each worktree has of its own is what describes a checkout: HEAD, the index, and a few per-worktree refs, kept under .git/worktrees/<name>/. The new directory's .git is not a directory but a one-line file pointing there (gitdir: …).",
+			"Because the branches are shared, git refuses to check out a branch that another worktree has checked out: two index files would be building on one branch at once. Removing a worktree (d in Branches › Worktrees) deletes its directory and its entry; if a directory was deleted by hand, prune clears the entry git kept for it.",
+		},
+	},
+	{
+		Title:  "Submodules are a commit id in the tree",
+		Source: "git ls-files -s (mode 160000) · .gitmodules · .git/modules/<name>/",
+		Body: []string{
+			"A submodule is not its files: the superproject's tree records one entry of mode 160000, a gitlink, holding the commit id of another repository. .gitmodules says where that repository is cloned from and to which path. git submodule update --init clones it (its .git directory lives in .git/modules/<name>/) and checks out exactly the recorded commit, which leaves the submodule on a detached HEAD.",
+			"When the submodule's HEAD moves (you commit or check out something in it), the superproject sees its gitlink differ and shows the path as modified; committing that in the superproject records the new id. Branches › Submodules shows both: the commit recorded and the one checked out.",
+		},
+	},
+	{
+		Title:  "A custom patch is a diff that git apply takes",
+		Source: "git apply --index · git apply --reverse · .git/grove/ (the patches grove wrote)",
+		Body: []string{
+			"Picking lines in a commit's diff (space, a) builds a patch of only those lines. A hunk's header, @@ -8,6 +8,7 @@, counts the lines each side has, so grove counts them again: an unpicked removal becomes context (the line stays), an unpicked addition is left out, and every start line after it moves. git apply checks each hunk against the file and refuses rather than guess.",
+			"Removing the patch from its commit (ctrl+p, d) is a rebase that stops at the commit, applies the patch in reverse to it and the index, amends, and replays the rest; moving it to a new commit applies it forward again and commits it after. The patch file is kept in .git/grove/ so a rebase that stops on a conflict can still finish it.",
+		},
+	},
 }
 
 func learnText(w int) string {
