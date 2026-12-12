@@ -8,6 +8,7 @@ package repo
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"strings"
 	"unicode"
 
@@ -94,6 +95,28 @@ type Source interface {
 	ApplyCached(ctx context.Context, patch string, reverse bool) error
 	// CreateBranch makes a new branch at id.
 	CreateBranch(ctx context.Context, name, id string) error
+
+	// Stashes lists the stash, newest first: stash@{0} has Index 0.
+	Stashes(ctx context.Context) ([]git.ReflogEntry, error)
+	// Remotes lists the configured remotes.
+	Remotes(ctx context.Context) ([]git.RemoteConfig, error)
+	// Editor is the editor git would open: GIT_EDITOR, core.editor,
+	// VISUAL, EDITOR, then vi.
+	Editor(ctx context.Context) (string, error)
+	// Ignore adds pattern to .gitignore, or with local to
+	// .git/info/exclude, which is not shared.
+	Ignore(ctx context.Context, pattern string, local bool) error
+
+	// Exec runs a command that changes the repository and returns what it
+	// printed (standard output and error together).
+	Exec(ctx context.Context, c Command) (string, error)
+	// Terminal is c as a process to run with the terminal handed to it,
+	// for an editor or a password; cleanup removes its temporary files.
+	Terminal(c Command) (cmd *exec.Cmd, cleanup func(), err error)
+	// Read returns a file of the work tree (conflict resolution, editing).
+	ReadFile(path string) ([]byte, error)
+	// WriteFile replaces a file of the work tree.
+	WriteFile(path string, data []byte) error
 }
 
 // Clean makes text from a repository (paths, commit messages, author

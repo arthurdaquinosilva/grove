@@ -12,12 +12,22 @@ The first version.
   committer), the top of its tree with blob ids, and the files it changed.
 - Changes: HEAD, index and work tree blob ids side by side, staged and unstaged diffs, staging and unstaging by file
   and by hunk.
-- Branches: local and remote branches and tags, ahead and behind HEAD, upstreams.
+- Branches: local and remote branches, tags and remotes, ahead and behind HEAD, upstreams.
 - Reflog: every place HEAD has been, commits only the reflog keeps marked, and a branch to rescue one.
+- What will this do? runs what it previews: enter runs the rebase, hard reset, cherry-pick or force push shown.
 - What will this do?: rebase, reset --hard, cherry-pick and force-push previews with the graph before and after,
   the commits created and left unreachable, and warnings. Cherry-pick previews say in advance whether a pick would
   conflict, and in which files, or be empty (git 2.40 and newer).
-- Learn: objects, refs, the index, packfiles, merge-base, the reflog, and why `git status` is slow.
+- Stash: every entry with the files it holds; apply, pop, drop, rename, and a branch from a stash.
+- lazygit's actions, with lazygit's keys (`?` lists them): commit (with or without hooks, or in your editor),
+  amend, reword, squash, fixup, drop, edit, move, amend into an older commit, `fixup!` commits and autosquash,
+  reset author, revert, cherry-pick by copy and paste, soft, mixed and hard resets, bisect, branch and tag
+  creation, deletion (locally and on the remote), renaming, merging, rebasing, fast-forwarding, upstreams, remotes,
+  push, pull and fetch, stashing, discarding, ignoring, continue, abort and skip, undo and redo through the reflog,
+  a command log (`@`) and shell commands (`:`).
+- Staging by line, and resolving conflicts one by one (ours, theirs or both).
+- Learn: objects, refs, the index, packfiles, merge-base, the reflog, the stash, how history is rewritten, and why
+  `git status` is slow.
 - `grove doctor`, `--debug`, `--demo`, themes (dark, light, colorblind, mono), a man page, `make install`,
   `make dist`.
 - git 2.23 and newer, tested against 2.39 and 2.24; older gits are refused with a message saying why.
@@ -27,3 +37,6 @@ The first version.
   invalid UTF-8, bidirectional overrides and zero-width characters before it is drawn, and quoted in the debug log.
 - grove reads without the index lock and, from git 2.44, without fetching missing objects in partial clones.
 - A file's diff is read up to 1 MiB, so a huge generated file cannot make grove read it whole.
+- Commands that change the repository run without a terminal, so a credential prompt cannot hang grove; grove's
+  rebase to-do lists name commits by full id and keep each subject to one line, so a commit message cannot add
+  steps to a rebase.

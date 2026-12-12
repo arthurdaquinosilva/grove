@@ -1,85 +1,175 @@
 package ui
 
 import (
-	"context"
-	"fmt"
-
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/arthurdaquinosilva/grove/internal/git"
-	"github.com/arthurdaquinosilva/grove/internal/plan"
 	"github.com/arthurdaquinosilva/tuikit/chrome"
 	"github.com/arthurdaquinosilva/tuikit/widget"
 )
 
+// The keys follow lazygit's, view by view, so they carry over. What grove
+// adds: anything that rewrites history or loses work shows "What will
+// this do?" or asks first, and every command it runs is in the command
+// log (@).
 var helpGroups = []chrome.Group{
-	{Title: "General", Items: []chrome.Binding{
-		{Keys: "1 – 5", Desc: "switch view"},
-		{Keys: "tab", Desc: "next view"},
+	{Title: "Everywhere", Items: []chrome.Binding{
+		{Keys: "1 – 6  tab", Desc: "switch view"},
 		{Keys: "↑↓ j k", Desc: "select; scroll a detail"},
-		{Keys: "pgup pgdn", Desc: "a page up or down"},
-		{Keys: "g G", Desc: "first, last"},
-		{Keys: "enter →", Desc: "into the detail"},
-		{Keys: "esc ←", Desc: "back"},
-		{Keys: "? h", Desc: "toggle this help"},
+		{Keys: ", .  pgup pgdn", Desc: "a page up or down"},
+		{Keys: "< >  home end", Desc: "first, last"},
+		{Keys: "enter → l", Desc: "into the detail"},
+		{Keys: "esc ← h", Desc: "back"},
+		{Keys: "[ ]", Desc: "previous, next sub-tab (Branches)"},
+		{Keys: "P  p  f", Desc: "push, pull, fetch"},
+		{Keys: "z  Z", Desc: "undo, redo (through the reflog)"},
+		{Keys: "m", Desc: "continue, abort or skip a rebase or merge"},
+		{Keys: "R", Desc: "refresh"},
+		{Keys: "@", Desc: "command log: everything grove ran"},
+		{Keys: ":", Desc: "run a shell command"},
+		{Keys: "ctrl+z", Desc: "suspend grove"},
+		{Keys: "?", Desc: "toggle this help"},
 		{Keys: "q ctrl+c", Desc: "quit"},
 	}},
-	{Title: "What will this do?", Items: []chrome.Binding{
-		{Keys: "r", Desc: "preview git rebase <selected>"},
-		{Keys: "x", Desc: "preview git reset --hard <selected>"},
-		{Keys: "c", Desc: "preview git cherry-pick <selected>"},
-		{Keys: "P", Desc: "preview git push --force-with-lease"},
-	}},
 	{Title: "Changes", Items: []chrome.Binding{
-		{Keys: "s space", Desc: "stage the file, or the hunk"},
-		{Keys: "u", Desc: "unstage the file, or the hunk"},
+		{Keys: "space", Desc: "stage or unstage the file"},
+		{Keys: "a", Desc: "stage or unstage everything"},
+		{Keys: "enter", Desc: "stage by hunk or line; resolve conflicts"},
+		{Keys: "c  w", Desc: "commit; commit without hooks"},
+		{Keys: "C", Desc: "commit in your editor"},
+		{Keys: "A", Desc: "amend the last commit"},
+		{Keys: "x", Desc: "discard the file's changes"},
+		{Keys: "D", Desc: "discard or reset everything…"},
+		{Keys: "s  S", Desc: "stash all; stash options…"},
+		{Keys: "i", Desc: "ignore the file"},
+		{Keys: "e  o", Desc: "edit, open the file"},
+		{Keys: "y", Desc: "copy the path"},
+		{Keys: "M", Desc: "merge conflict options…"},
 	}},
-	{Title: "Reflog", Items: []chrome.Binding{
-		{Keys: "b", Desc: "create a branch at the entry's commit"},
+	{Title: "Changes detail", Items: []chrome.Binding{
+		{Keys: "↑↓", Desc: "select a line (or a hunk)"},
+		{Keys: "space", Desc: "stage or unstage the line or hunk"},
+		{Keys: "v", Desc: "select a range of lines"},
+		{Keys: "a", Desc: "select by hunk, or by line"},
+		{Keys: "← →", Desc: "a conflict: previous, next"},
+		{Keys: "o t b", Desc: "a conflict: keep ours, theirs, both"},
+	}},
+	{Title: "Graph (commits)", Items: []chrome.Binding{
+		{Keys: "space", Desc: "check out the commit"},
+		{Keys: "r  R", Desc: "reword; reword in your editor"},
+		{Keys: "s  f", Desc: "squash, fixup into the commit below"},
+		{Keys: "d  e", Desc: "drop; stop here to edit"},
+		{Keys: "ctrl+j ctrl+k", Desc: "move down, up"},
+		{Keys: "A", Desc: "amend the staged changes into it"},
+		{Keys: "F  S", Desc: "create a fixup! commit; autosquash"},
+		{Keys: "a", Desc: "reset its author to you"},
+		{Keys: "t", Desc: "revert"},
+		{Keys: "C  V", Desc: "copy for cherry-pick; paste"},
+		{Keys: "g", Desc: "reset to it (soft, mixed, hard)…"},
+		{Keys: "n  T", Desc: "new branch, tag at it"},
+		{Keys: "b", Desc: "bisect…"},
+		{Keys: "y  o", Desc: "copy…; open in the browser"},
+	}},
+	{Title: "Branches", Items: []chrome.Binding{
+		{Keys: "space", Desc: "check out"},
+		{Keys: "n  c", Desc: "new branch; check out by name"},
+		{Keys: "-  F", Desc: "previous branch; force check out"},
+		{Keys: "d  R", Desc: "delete…; rename"},
+		{Keys: "M  r", Desc: "merge into, rebase onto the current"},
+		{Keys: "f  u", Desc: "fast-forward; upstream…"},
+		{Keys: "T  P", Desc: "new tag; push the tag (Tags)"},
+		{Keys: "g", Desc: "reset to it…"},
+		{Keys: "o  y", Desc: "pull request; copy the name"},
+		{Keys: "n d e f", Desc: "Remotes: add, remove, edit, fetch"},
+	}},
+	{Title: "Reflog and Stash", Items: []chrome.Binding{
+		{Keys: "space", Desc: "Reflog: check out; Stash: apply"},
+		{Keys: "n", Desc: "new branch from it"},
+		{Keys: "b", Desc: "Reflog: a branch at it, to rescue it"},
+		{Keys: "g", Desc: "Reflog: reset to it…; Stash: pop"},
+		{Keys: "C", Desc: "Reflog: copy for cherry-pick"},
+		{Keys: "d  r", Desc: "Stash: drop; rename"},
 	}},
 }
 
 var helpNote = []string{
-	"Previews change nothing: grove only runs git add, restore --staged, apply --cached",
-	"and branch, and only when you press s, u or b. The Learn view explains what each view shows.",
+	"Anything that rewrites history or discards work shows what it will do, or asks, first. Every",
+	"command grove runs is in the command log (@), and z undoes it through the reflog.",
 }
 
 func (m Model) hints() []string {
 	h := func(k, d string) string { return chrome.Hint(k, d) }
 	end := []string{h("?", "all keys"), h("q", "quit")}
 	if m.plan != nil {
+		if len(m.plan.run) > 0 && !m.plan.loading && m.plan.err == nil && !m.plan.p.Noop {
+			return append([]string{h("enter", "run it"), h("↑↓", "scroll"), h("esc", "cancel")}, end...)
+		}
 		return append([]string{h("↑↓", "scroll"), h("esc", "back")}, end...)
+	}
+	if m.showLog {
+		return append([]string{h("↑↓", "scroll"), h("esc", "close")}, end...)
+	}
+	if m.failure != nil {
+		hs := []string{h("↑↓", "scroll"), h("esc", "close")}
+		if m.failure.retry != nil {
+			hs = append(hs, h("t", "run in the terminal"))
+		}
+		return append(hs, end...)
+	}
+	if m.menu != nil {
+		return append([]string{h("↑↓", "select"), h("enter", "choose"), h("esc", "cancel")}, end...)
+	}
+	if c := m.commit; c != nil {
+		if c.inBody {
+			return []string{h("ctrl+s", "commit"), h("tab", "summary"), h("esc", "cancel")}
+		}
+		return []string{h("enter", "commit"), h("tab", "description"), h("esc", "cancel")}
 	}
 	focus := m.panes[m.tab].focus
 	switch m.tab {
 	case tabGraph:
-		if focus {
-			return append([]string{h("↑↓", "scroll"), h("esc", "back"), h("r", "rebase onto"), h("x", "reset to")}, end...)
-		}
-		return append([]string{h("↑↓", "select"), h("enter", "detail"), h("r", "rebase onto"), h("x", "reset to"), h("c", "cherry-pick")}, end...)
+		return append([]string{h("space", "checkout"), h("r", "reword"), h("s", "squash"), h("d", "drop"), h("g", "reset"), h("C", "copy")}, end...)
 	case tabChanges:
 		if focus {
-			return append([]string{h("↑↓", "hunk"), h("s", "stage hunk"), h("u", "unstage hunk"), h("esc", "files")}, end...)
+			if f := m.selectedFile(); f != nil && f.Conflicted() {
+				return append([]string{h("← →", "conflict"), h("o", "ours"), h("t", "theirs"), h("b", "both"), h("esc", "files")}, end...)
+			}
+			unit := "line"
+			if !m.lineMode {
+				unit = "hunk"
+			}
+			return append([]string{h("↑↓", unit), h("space", "stage "+unit), h("a", "by line/hunk"), h("v", "range"), h("esc", "files")}, end...)
 		}
-		return append([]string{h("↑↓", "select"), h("s", "stage"), h("u", "unstage"), h("enter", "hunks")}, end...)
+		return append([]string{h("space", "stage"), h("c", "commit"), h("a", "all"), h("x", "discard"), h("s", "stash"), h("enter", "lines")}, end...)
 	case tabBranches:
-		return append([]string{h("↑↓", "select"), h("r", "rebase onto"), h("x", "reset to"), h("c", "cherry-pick"), h("P", "force-push")}, end...)
+		switch m.branchTab {
+		case subRemotes:
+			return append([]string{h("n", "add"), h("d", "remove"), h("e", "edit url"), h("f", "fetch"), h("[ ]", "tabs")}, end...)
+		case subTags:
+			return append([]string{h("space", "checkout"), h("n", "new"), h("d", "delete"), h("P", "push tag"), h("[ ]", "tabs")}, end...)
+		}
+		return append([]string{h("space", "checkout"), h("n", "new"), h("M", "merge"), h("r", "rebase"), h("d", "delete"), h("[ ]", "tabs")}, end...)
 	case tabReflog:
-		return append([]string{h("↑↓", "select"), h("enter", "detail"), h("b", "branch here")}, end...)
+		return append([]string{h("space", "checkout"), h("n", "branch here"), h("g", "reset to"), h("C", "copy")}, end...)
+	case tabStash:
+		return append([]string{h("space", "apply"), h("g", "pop"), h("d", "drop"), h("n", "branch"), h("r", "rename")}, end...)
 	}
 	return append([]string{h("↑↓", "scroll"), h("tab", "next view")}, end...)
 }
 
 func (m Model) bodySize() (int, int) { return chrome.BodySize(m.w, m.h) }
 
+// above is how many lines a tab's list card shows above its table.
+func (m Model) above() int {
+	if m.tab == tabChanges || m.tab == tabReflog {
+		return 2
+	}
+	return 0
+}
+
 // listRows is how many rows the current tab's table shows.
 func (m Model) listRows() int {
 	_, bh := m.bodySize()
-	above := 0
-	if m.tab == tabChanges || m.tab == tabReflog {
-		above = 2
-	}
-	return widget.TableRows(bh, above)
+	return widget.TableRows(bh, m.above())
 }
 
 func (m Model) listLen() int {
@@ -89,9 +179,11 @@ func (m Model) listLen() int {
 	case tabChanges:
 		return len(m.files())
 	case tabBranches:
-		return len(m.refs)
+		return m.branchLen()
 	case tabReflog:
 		return len(m.reflog)
+	case tabStash:
+		return len(m.stashes)
 	}
 	return 0
 }
@@ -104,12 +196,14 @@ func (m Model) detailLines() []string {
 	case tabGraph:
 		return m.commitLines(m.selectedCommitID(), w)
 	case tabChanges:
-		l, _ := m.fileLines(w)
+		l, _, _ := m.fileLines(w)
 		return l
 	case tabBranches:
-		return m.refLines(w)
+		return m.branchDetail(w)
 	case tabReflog:
 		return m.reflogLines(w)
+	case tabStash:
+		return m.stashLines(w)
 	}
 	return nil
 }
@@ -121,40 +215,74 @@ func (m Model) detailRows() int {
 
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	k := msg.String()
-	if m.question != nil {
+	if k == "ctrl+c" {
+		return m, tea.Quit
+	}
+	switch {
+	case m.prompt != nil:
+		return m.promptKey(msg)
+	case m.commit != nil:
+		return m.commitKey(msg)
+	case m.question != nil:
 		q := m.question
 		m.question = nil
 		if k == "y" {
-			return m, q.yes()
+			return q.yes(m)
+		}
+		return m, nil
+	case m.failure != nil:
+		if k == "t" && m.failure.retry != nil {
+			c := *m.failure.retry
+			m.failure = nil
+			return m.runInTerminal("ran "+c.String(), c)
+		}
+		return m.failureKey(k)
+	case m.menu != nil:
+		return m.menuKey(k)
+	case m.showLog:
+		if k == "esc" || k == "@" || k == "q" {
+			m.showLog = false
+			return m, nil
+		}
+		if d, ok := move(k, m.detailRows(), len(m.logLines(80))); ok {
+			m.logScroll = clampScroll(m.logScroll+d, len(m.logLines(widget.CardInner(detailWidth(m.bodyW())))), m.detailRows())
 		}
 		return m, nil
 	}
 	switch k {
-	case "ctrl+c":
-		return m, tea.Quit
 	case "q":
 		if m.plan == nil && !m.help {
 			return m, tea.Quit
 		}
 		m.plan, m.help = nil, false
 		return m, nil
-	case "?", "h":
+	case "?":
 		m.help = !m.help
 		return m, nil
 	case "esc":
+		p := &m.panes[m.tab]
 		switch {
 		case m.help:
 			m.help = false
 		case m.plan != nil:
 			m.plan = nil
+		case p.anchor >= 0:
+			p.anchor = -1
+		case len(m.copied) > 0 && !p.focus && m.tab == tabGraph:
+			m.copied = nil
+			m.setNote("cleared the commits copied for cherry-picking", false)
 		default:
-			m.panes[m.tab].focus = false
+			p.focus = false
 		}
 		return m, nil
-	case "1", "2", "3", "4", "5":
+	case "1", "2", "3", "4", "5", "6":
 		return m.switchTab(tab(k[0] - '1'))
 	case "tab":
 		return m.switchTab((m.tab + 1) % numTabs)
+	case "shift+tab":
+		return m.switchTab((m.tab + numTabs - 1) % numTabs)
+	case "ctrl+z":
+		return m, tea.Suspend
 	}
 	if m.help {
 		return m, nil
@@ -170,14 +298,69 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.plan != nil {
 		return m.planKey(k)
 	}
+	if mm, cmd, ok := m.universalKey(k); ok {
+		return mm, cmd
+	}
 	if m.panes[m.tab].focus {
-		return m.detailKey(k)
+		return m.detailKey(msg)
 	}
 	return m.listKey(k)
 }
 
+// universalKey handles the keys that work in every view.
+func (m Model) universalKey(k string) (Model, tea.Cmd, bool) {
+	var cmd tea.Cmd
+	switch k {
+	case "R":
+		m.statusBusy, m.busy = true, true
+		m.details, m.diffs, m.stashDetails = map[string]*commitDetail{}, map[string]*fileDiff{}, map[string]*commitDetail{}
+		m.setNote("refreshed", false)
+		return m, tea.Batch(m.loadStatus(), m.startReload()), true
+	case "@":
+		m.showLog, m.logScroll = true, 0
+		return m, nil, true
+	case ":":
+		m, cmd = m.ask("Shell command", "", func(m Model, line string) (Model, tea.Cmd) { return m.shell(line) })
+		return m, cmd, true
+	case "P":
+		m, cmd = m.push()
+		return m, cmd, true
+	case "p":
+		m, cmd = m.pull()
+		return m, cmd, true
+	case "z":
+		m, cmd = m.undo()
+		return m, cmd, true
+	case "Z":
+		m, cmd = m.redoKey()
+		return m, cmd, true
+	case "m":
+		if m.info.State != "" {
+			m, cmd = m.inProgressMenu()
+			return m, cmd, true
+		}
+	case "[", "]":
+		if m.tab == tabBranches {
+			d := 1
+			if k == "[" {
+				d = numSub - 1
+			}
+			m.setBranchTab((m.branchTab + d) % numSub)
+			m.moves++
+			return m, m.settled(), true
+		}
+	case "f":
+		// Fetch, except where f means something else (fixup, fast-forward).
+		if m.tab == tabChanges && !m.panes[m.tab].focus || m.tab == tabStash || m.tab == tabReflog {
+			m, cmd = m.fetch("")
+			return m, cmd, true
+		}
+	}
+	return m, nil, false
+}
+
 func (m Model) switchTab(t tab) (tea.Model, tea.Cmd) {
-	m.tab, m.help, m.plan = t, false, nil
+	m.tab, m.help, m.plan, m.menu = t, false, nil, nil
 	var cmds []tea.Cmd
 	if t == tabChanges && !m.statusBusy && m.src != nil {
 		m.statusBusy = true
@@ -194,13 +377,13 @@ func move(k string, rows, n int) (int, bool) {
 		return -1, true
 	case "down", "j":
 		return 1, true
-	case "pgup", "ctrl+u":
+	case "pgup", ",", "ctrl+u":
 		return -max(1, rows-1), true
-	case "pgdown", "ctrl+d", " ":
+	case "pgdown", ".", "ctrl+d":
 		return max(1, rows-1), true
-	case "home", "g":
+	case "home", "<":
 		return -n, true
-	case "end", "G":
+	case "end", ">":
 		return n, true
 	}
 	return 0, false
@@ -208,182 +391,84 @@ func move(k string, rows, n int) (int, bool) {
 
 func (m Model) listKey(k string) (tea.Model, tea.Cmd) {
 	p := &m.panes[m.tab]
-	if !(m.tab == tabChanges && k == " ") {
-		if d, ok := move(k, m.listRows(), m.listLen()); ok {
-			p.cur.Move(d, m.listLen(), m.listRows())
-			p.scroll, m.hunk = 0, 0
-			m.moves++
-			return m, m.settled()
-		}
+	if d, ok := move(k, m.listRows(), m.listLen()); ok {
+		p.cur.Move(d, m.listLen(), m.listRows())
+		p.scroll, m.hunk, m.line, m.conflict = 0, 0, 0, 0
+		m.moves++
+		return m, m.settled()
 	}
 	switch k {
 	case "enter", "right", "l":
 		if m.listLen() > 0 {
 			p.focus = true
+			m.line, m.hunk, m.conflict = 0, 0, 0
+			m.lineMode = true
 		}
 		return m, m.ensure()
+	case "v":
+		if m.tab == tabGraph {
+			if p.anchor >= 0 {
+				p.anchor = -1
+			} else {
+				p.anchor = p.cur.Pos
+			}
+			return m, nil
+		}
 	}
+	var mm Model
+	var cmd tea.Cmd
 	switch m.tab {
 	case tabGraph:
-		if id := m.selectedCommitID(); id != "" {
-			return m.previewKey(k, plan.Target{Name: git.Short(id), Commit: id})
-		}
-	case tabBranches:
-		if r := m.selectedRef(); r != nil {
-			return m.previewKey(k, plan.Target{Name: r.Short, Commit: r.Commit})
-		}
-		return m.previewKey(k, plan.Target{})
+		mm, cmd = m.commitsKey(k)
 	case tabChanges:
-		return m.stageKey(k, nil)
+		mm, cmd = m.filesKey(k)
+	case tabBranches:
+		mm, cmd = m.branchesKey(k)
 	case tabReflog:
-		if k == "b" {
-			return m.askRescue()
-		}
+		mm, cmd = m.reflogKey(k)
+	case tabStash:
+		mm, cmd = m.stashKey(k)
+	default:
+		return m, nil
 	}
-	return m, nil
+	return mm, cmd
 }
 
-func (m Model) detailKey(k string) (tea.Model, tea.Cmd) {
+func (m Model) detailKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	k := msg.String()
 	p := &m.panes[m.tab]
-	if k == "esc" || k == "left" {
+	if k == "esc" || k == "left" && m.tab != tabChanges || k == "h" {
 		p.focus = false
+		p.anchor = -1
 		return m, nil
 	}
 	if m.tab == tabChanges {
-		refs, _ := m.hunks()
-		switch k {
-		case "up", "k", "down", "j":
-			d := map[string]int{"up": -1, "k": -1, "down": 1, "j": 1}[k]
-			m.hunk = max(0, min(len(refs)-1, m.hunk+d))
-			bw, _ := m.bodySize()
-			_, starts := m.fileLines(widget.CardInner(detailWidth(bw)))
-			if m.hunk < len(starts) {
-				p.scroll = max(0, starts[m.hunk]-2)
-			}
-			return m, nil
-		case "s", " ", "u":
-			if m.hunk < len(refs) {
-				h := refs[m.hunk]
-				return m.stageKey(k, &h)
-			}
-			return m, nil
-		}
+		return m.stagingKey(k)
 	}
 	if d, ok := move(k, m.detailRows(), len(m.detailLines())); ok {
 		p.scroll = clampScroll(p.scroll+d, len(m.detailLines()), m.detailRows())
 		return m, nil
 	}
-	switch m.tab {
-	case tabGraph:
-		if id := m.selectedCommitID(); id != "" {
-			return m.previewKey(k, plan.Target{Name: git.Short(id), Commit: id})
-		}
-	case tabBranches:
-		if r := m.selectedRef(); r != nil {
-			return m.previewKey(k, plan.Target{Name: r.Short, Commit: r.Commit})
-		}
-	case tabReflog:
-		if k == "b" {
-			return m.askRescue()
-		}
-	}
-	return m, nil
+	return m.listKey(k)
 }
 
 func (m Model) planKey(k string) (tea.Model, tea.Cmd) {
 	bw, bh := m.bodySize()
 	_, th := m.planLayout(bw, bh)
 	rows := widget.CardBody(th)
-	n := len(m.planLines(widget.CardInner(bw)))
 	if m.plan.loading || m.plan.err != nil {
 		return m, nil
 	}
+	if k == "enter" && len(m.plan.run) > 0 && !m.plan.p.Noop {
+		pv := m.plan
+		m.plan = nil
+		return m.run(pv.note, pv.run...)
+	}
+	n := len(m.planLines(widget.CardInner(bw)))
 	if d, ok := move(k, rows, n); ok {
 		pv := *m.plan
 		pv.scroll = clampScroll(pv.scroll+d, n, rows)
 		m.plan = &pv
-	}
-	return m, nil
-}
-
-// previewKey opens the "what will this do?" screen for r, x, c or P.
-func (m Model) previewKey(k string, t plan.Target) (tea.Model, tea.Cmd) {
-	var op plan.Op
-	switch k {
-	case "r":
-		op = plan.Rebase
-	case "x":
-		op = plan.Reset
-	case "c":
-		op = plan.CherryPick
-	case "P":
-		op = plan.ForcePush
-	default:
-		return m, nil
-	}
-	if op != plan.ForcePush && t.Commit == "" {
-		return m, nil
-	}
-	m.plan = &planView{op: op, loading: true}
-	return m, m.loadPlan(op, t)
-}
-
-// stageKey stages or unstages the selected file, or hunk h of it.
-func (m Model) stageKey(k string, h *hunkRef) (tea.Model, tea.Cmd) {
-	f := m.selectedFile()
-	if f == nil {
-		return m, nil
-	}
-	src := m.src
-	file := *f
-	stage := k == "s" || k == " "
-	if !stage && k != "u" {
-		return m, nil
-	}
-	if h != nil {
-		d := m.diffs[f.Path]
-		if d == nil || d.loading {
-			return m, nil
-		}
-		if h.staged == stage {
-			return m, nil // already on that side
-		}
-		fd := d.unstaged
-		note := "staged a hunk of " + f.Path
-		if h.staged {
-			fd, note = d.staged, "unstaged a hunk of "+f.Path
-		}
-		patch := fd.Patch(h.i)
-		if patch == "" {
-			m.setNote("this hunk was cut short: stage the whole file, or use git add -p", true)
-			return m, nil
-		}
-		return m, m.act(note, func(c context.Context) error { return src.ApplyCached(c, patch, h.staged) })
-	}
-	if stage {
-		if !file.HasUnstaged() {
-			return m, nil
-		}
-		return m, m.act("git add "+file.Path, func(c context.Context) error { return src.Stage(c, file) })
-	}
-	if !file.HasStaged() {
-		return m, nil
-	}
-	return m, m.act("git restore --staged "+file.Path, func(c context.Context) error { return src.Unstage(c, file) })
-}
-
-// askRescue asks before creating a branch at the selected reflog entry.
-func (m Model) askRescue() (tea.Model, tea.Cmd) {
-	e := m.selectedReflog()
-	if e == nil {
-		return m, nil
-	}
-	id, name, src := e.ID, rescueName(e.ID), m.src
-	m.question = &question{
-		msg: fmt.Sprintf("Create branch %s at %s?", name, git.Short(id)),
-		yes: func() tea.Cmd {
-			return m.act("created branch "+name, func(c context.Context) error { return src.CreateBranch(c, name, id) })
-		},
 	}
 	return m, nil
 }
@@ -396,12 +481,8 @@ func (m Model) tableGeometry() (firstY, x0, x1 int) {
 	if bw >= sideBySide {
 		lw, _ = split(bw)
 	}
-	above := 0
-	if m.tab == tabChanges || m.tab == tabReflog {
-		above = 2
-	}
 	// The card's top border and padding row, the lines above, the titles.
-	return chrome.Top + 2 + above + 1, 1, 1 + lw
+	return chrome.Top + 2 + m.above() + 1, 1, 1 + lw
 }
 
 func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
@@ -411,7 +492,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.help || m.src == nil || !m.loaded {
+	if m.help || m.src == nil || !m.loaded || m.prompt != nil || m.commit != nil || m.question != nil {
 		return m, nil
 	}
 	if m.tab == tabLearn {
@@ -425,23 +506,25 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if msg.Button == tea.MouseButtonWheelUp {
 			key = "up"
 		}
-		if m.plan != nil {
+		switch {
+		case m.plan != nil:
 			return m.planKey(key)
+		case m.menu != nil:
+			return m.menuKey(key)
+		case m.failure != nil:
+			return m.failureKey(key)
 		}
 		bw, _ := m.bodySize()
 		_, _, x1 := m.tableGeometry()
 		inDetail := m.panes[m.tab].focus || (bw >= sideBySide && msg.X > x1)
-		if inDetail && m.tab != tabChanges {
+		if inDetail {
 			p := &m.panes[m.tab]
 			p.scroll = clampScroll(p.scroll+map[string]int{"up": -3, "down": 3}[key], len(m.detailLines()), m.detailRows())
 			return m, nil
 		}
-		if inDetail {
-			return m, nil
-		}
 		return m.listKey(key)
 	case tea.MouseButtonLeft:
-		if msg.Action != tea.MouseActionPress || m.plan != nil || m.panes[m.tab].focus {
+		if msg.Action != tea.MouseActionPress || m.plan != nil || m.panes[m.tab].focus || m.menu != nil {
 			return m, nil
 		}
 		y0, x0, x1 := m.tableGeometry()
@@ -454,7 +537,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if i := cur.Offset + msg.Y - y0; i < m.listLen() {
 			p.cur.Pos = i
 			p.cur.Scroll(m.listLen(), m.listRows())
-			p.scroll, m.hunk = 0, 0
+			p.scroll, m.hunk, m.line = 0, 0, 0
 		}
 		m.moves++
 		return m, m.settled()

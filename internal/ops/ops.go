@@ -1,0 +1,280 @@
+// Package ops builds the git commands behind grove's actions that rewrite
+// history: squash, fixup, drop, reword, edit, move, amend into an older
+// commit. Each becomes one `git rebase -i` whose to-do list grove writes,
+// so git does the work, runs the hooks and stops on conflicts as it
+// would for anyone. Building a command reads the repository; it changes
+// nothing.
+package ops
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/arthurdaquinosilva/grove/internal/git"
+	"github.com/arthurdaquinosilva/grove/internal/repo"
+)
+
+// Reader is what ops needs to read: the commits between two points.
+type Reader interface {
+	RevList(ctx context.Context, q repo.Query) ([]git.Commit, error)
+}
+
+// Line is one commit of the branch that a rewrite may touch, newest
+// first, as Range returns them.
+type Line = git.Commit
+
+// Range is HEAD's history from target to HEAD, oldest first, target
+// included, and the base to rebase onto: target's parent, or "" when
+// target is a root commit (git rebase --root). It fails when target is
+// not in HEAD's history, or when a merge lies in between: a to-do list of
+// picks would flatten it.
+func Range(ctx context.Context, r Reader, head, target string) (commits []git.Commit, base string, err error) {
+	if head == "" {
+		return nil, "", errors.New("there are no commits yet")
+	}
+	tc, err := r.RevList(ctx, repo.Query{Include: []string{target}, Max: 1})
+	if err != nil || len(tc) == 0 {
+		return nil, "", fmt.Errorf("cannot read %s: %v", git.Short(target), err)
+	}
+	q := repo.Query{Include: []string{head}}
+	if len(tc[0].Parents) > 0 {
+		base = tc[0].Parents[0]
+		q.Exclude = tc[0].Parents
+	}
+	cs, err := r.RevList(ctx, q)
+	if err != nil {
+		return nil, "", err
+	}
+	found := false
+	for _, c := range cs {
+		if c.ID == target {
+			found = true
+		}
+	}
+	if !found {
+		return nil, "", fmt.Errorf("%s is not in the current branch's history: check it out, or rewrite from a commit below HEAD", git.Short(target))
+	}
+	for _, c := range cs {
+		if len(c.Parents) > 1 {
+			return nil, "", fmt.Errorf("a merge (%s) lies between %s and HEAD: grove rewrites only a straight line of commits", git.Short(c.ID), git.Short(target))
+		}
+	}
+	// cs is newest first, and with a straight line it is exactly the
+	// first-parent chain.
+	out := make([]git.Commit, len(cs))
+	for i, c := range cs {
+		out[len(cs)-1-i] = c
+	}
+	return out, base, nil
+}
+
+// Edit says what to do to commits in a rewrite.
+type Edit struct {
+	Action map[string]string // commit id → pick (the default), drop, squash, fixup, reword, edit
+	Order  []string          // commit ids oldest first, when the order changes; nil keeps it
+	After  map[string]string // commit id → an exec line to run after picking it
+}
+
+// Todo writes the to-do list for commits (oldest first) with e applied.
+func Todo(commits []git.Commit, e Edit) string {
+	byID := map[string]git.Commit{}
+	order := make([]string, len(commits))
+	for i, c := range commits {
+		byID[c.ID] = c
+		order[i] = c.ID
+	}
+	if e.Order != nil {
+		order = e.Order
+	}
+	var b strings.Builder
+	for _, id := range order {
+		a := e.Action[id]
+		if a == "" {
+			a = "pick"
+		}
+		// The subject is only a comment to git; keep it to one safe line.
+		subj := strings.Map(func(r rune) rune {
+			if r < ' ' || r == 0x7f {
+				return ' '
+			}
+			return r
+		}, byID[id].Subject)
+		fmt.Fprintf(&b, "%s %s %s\n", a, id, subj)
+		if x := e.After[id]; x != "" {
+			fmt.Fprintf(&b, "exec %s\n", x)
+		}
+	}
+	return b.String()
+}
+
+// rebase is `git rebase -i` onto base ("" for --root) with the to-do list
+// todo. It stashes and restores uncommitted changes around the rewrite
+// (--autostash), keeps empty commits, and ignores rebase.autoSquash, so
+// the list runs exactly as written.
+func rebase(base, todo, message string) repo.Command {
+	args := []string{"rebase", "-i", "--autostash", "--keep-empty", "--no-autosquash"}
+	if base == "" {
+		args = append(args, "--root")
+	} else {
+		args = append(args, base)
+	}
+	return repo.Command{Args: args, Todo: todo, Message: message}
+}
+
+// errAtRoot is the answer to squashing or moving the very first commit
+// down: there is nothing below it.
+var errAtRoot = errors.New("this is the first commit: there is no commit below it")
+
+// below returns the commits from the parent of target to HEAD and the base
+// under them, for actions that involve the commit below target.
+func below(ctx context.Context, r Reader, head, target string) ([]git.Commit, string, error) {
+	cs, _, err := Range(ctx, r, head, target)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(cs[0].Parents) == 0 {
+		return nil, "", errAtRoot
+	}
+	return Range(ctx, r, head, cs[0].Parents[0])
+}
+
+// Squash melds target into the commit below it, keeping both messages
+// (git's own combined message, with its comments stripped): lazygit's
+// squash down. fixup keeps only the lower commit's message.
+func Squash(ctx context.Context, r Reader, head, target string, fixup bool) (repo.Command, error) {
+	cs, base, err := below(ctx, r, head, target)
+	if err != nil {
+		return repo.Command{}, err
+	}
+	a := "squash"
+	if fixup {
+		a = "fixup"
+	}
+	return rebase(base, Todo(cs, Edit{Action: map[string]string{target: a}}), ""), nil
+}
+
+// Drop removes target from the branch.
+func Drop(ctx context.Context, r Reader, head, target string) (repo.Command, error) {
+	cs, base, err := Range(ctx, r, head, target)
+	if err != nil {
+		return repo.Command{}, err
+	}
+	if len(cs) == 1 && base == "" {
+		return repo.Command{}, errors.New("this is the branch's only commit: git cannot rebase to nothing (delete the branch instead)")
+	}
+	return rebase(base, Todo(cs, Edit{Action: map[string]string{target: "drop"}}), ""), nil
+}
+
+// EditAt stops the rebase at target, for amending it by hand; git
+// rebase --continue goes on.
+func EditAt(ctx context.Context, r Reader, head, target string) (repo.Command, error) {
+	cs, base, err := Range(ctx, r, head, target)
+	if err != nil {
+		return repo.Command{}, err
+	}
+	return rebase(base, Todo(cs, Edit{Action: map[string]string{target: "edit"}}), ""), nil
+}
+
+// Reword gives target a new message. HEAD is amended; an older commit is
+// reworded by a rebase. With message "", git opens the user's editor, so
+// the command must run in the terminal.
+func Reword(ctx context.Context, r Reader, head, target, message string) (repo.Command, error) {
+	if target == head {
+		return repo.Command{Args: []string{"commit", "--amend", "--only", "--allow-empty"}, Message: message}, nil
+	}
+	cs, base, err := Range(ctx, r, head, target)
+	if err != nil {
+		return repo.Command{}, err
+	}
+	return rebase(base, Todo(cs, Edit{Action: map[string]string{target: "reword"}}), message), nil
+}
+
+// Move swaps target with the commit above it (up) or below it (down).
+func Move(ctx context.Context, r Reader, head, target string, up bool) (repo.Command, error) {
+	var cs []git.Commit
+	var base string
+	var err error
+	if up {
+		if target == head {
+			return repo.Command{}, errors.New("this is the newest commit: there is nothing above it")
+		}
+		cs, base, err = Range(ctx, r, head, target)
+	} else {
+		cs, base, err = below(ctx, r, head, target)
+	}
+	if err != nil {
+		return repo.Command{}, err
+	}
+	order := make([]string, len(cs))
+	at := -1
+	for i, c := range cs {
+		order[i] = c.ID
+		if c.ID == target {
+			at = i
+		}
+	}
+	other := at + 1
+	if !up {
+		other = at - 1
+	}
+	if other < 0 || other >= len(order) {
+		return repo.Command{}, errors.New("nothing to swap with")
+	}
+	order[at], order[other] = order[other], order[at]
+	return rebase(base, Todo(cs, Edit{Order: order}), ""), nil
+}
+
+// AmendInto folds the staged changes into target: HEAD is amended; for an
+// older commit grove makes a fixup! commit and lets git autosquash it.
+func AmendInto(ctx context.Context, r Reader, head, target string) ([]repo.Command, error) {
+	if target == head {
+		return []repo.Command{{Args: []string{"commit", "--amend", "--no-edit", "--allow-empty"}}}, nil
+	}
+	_, base, err := Range(ctx, r, head, target)
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"rebase", "-i", "--autostash", "--keep-empty", "--autosquash"}
+	if base == "" {
+		args = append(args, "--root")
+	} else {
+		args = append(args, base)
+	}
+	return []repo.Command{
+		{Args: []string{"commit", "--fixup=" + target}},
+		// The sequence editor stays switched off: git's own list, with the
+		// fixup moved under target, runs as it is.
+		{Args: args},
+	}, nil
+}
+
+// ResetAuthor makes the current user target's author.
+func ResetAuthor(ctx context.Context, r Reader, head, target string) (repo.Command, error) {
+	amend := []string{"commit", "--amend", "--only", "--allow-empty", "--no-edit", "--reset-author"}
+	if target == head {
+		return repo.Command{Args: amend}, nil
+	}
+	cs, base, err := Range(ctx, r, head, target)
+	if err != nil {
+		return repo.Command{}, err
+	}
+	return rebase(base, Todo(cs, Edit{After: map[string]string{target: "git " + strings.Join(amend, " ")}}), ""), nil
+}
+
+// Autosquash squashes every fixup! and squash! commit above target into
+// the commit it names.
+func Autosquash(ctx context.Context, r Reader, head, target string) (repo.Command, error) {
+	_, base, err := Range(ctx, r, head, target)
+	if err != nil {
+		return repo.Command{}, err
+	}
+	args := []string{"rebase", "-i", "--autostash", "--keep-empty", "--autosquash"}
+	if base == "" {
+		args = append(args, "--root")
+	} else {
+		args = append(args, base)
+	}
+	return repo.Command{Args: args}, nil
+}

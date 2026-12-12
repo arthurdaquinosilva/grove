@@ -339,3 +339,131 @@ func TestOldGitRefused(t *testing.T) {
 		t.Errorf("git %v: Open said %v", v, err)
 	}
 }
+
+// identity makes commits grove runs work without the user's config.
+func identity(t *testing.T) {
+	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+		"GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1"} {
+		t.Setenv(k, v)
+	}
+}
+
+func TestExec(t *testing.T) {
+	identity(t)
+	dir := t.TempDir()
+	run(t, dir, "init", "-q")
+	run(t, dir, "symbolic-ref", "HEAD", "refs/heads/main")
+	for _, f := range []string{"a", "b"} {
+		write(t, dir, f, f+"\n")
+		run(t, dir, "add", f)
+		run(t, dir, "commit", "-q", "-m", f)
+	}
+	g, _, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	// A message is given to git's editor; nothing waits on a terminal.
+	write(t, dir, "new.txt", "new\n")
+	run(t, dir, "add", "new.txt")
+	if out, err := g.Exec(ctx, Command{Args: []string{"commit"}, Message: "From grove\n\nwith a body\n"}); err != nil {
+		t.Fatalf("commit: %v\n%s", err, out)
+	}
+	if got := run(t, dir, "log", "-1", "--format=%B"); got != "From grove\n\nwith a body" {
+		t.Errorf("message %q", got)
+	}
+	// A to-do list replaces git's: drop the newest commit.
+	before := run(t, dir, "rev-parse", "HEAD~1")
+	todo := "pick " + before + "\n"
+	if out, err := g.Exec(ctx, Command{Args: []string{"rebase", "-i", "HEAD~2"}, Todo: todo}); err != nil {
+		t.Fatalf("rebase: %v\n%s", err, out)
+	}
+	if got := run(t, dir, "rev-parse", "HEAD"); got != before {
+		t.Errorf("HEAD %s, want %s", got, before)
+	}
+	// A failure carries git's message.
+	_, err = g.Exec(ctx, Command{Args: []string{"checkout", "no-such-branch"}})
+	if err == nil || !strings.Contains(err.Error(), "no-such-branch") {
+		t.Errorf("checkout of a missing branch: %v", err)
+	}
+	// No editor opens: a commit without a message fails rather than waits.
+	run(t, dir, "commit", "-q", "--allow-empty", "-m", "x")
+	if _, err := g.Exec(ctx, Command{Args: []string{"commit", "--amend", "--allow-empty"}}); err != nil {
+		t.Errorf("amend keeps the message with the editor switched off: %v", err)
+	}
+	// Work tree files, but nothing outside it.
+	if err := g.WriteFile("w.txt", []byte("w\n")); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := g.ReadFile("w.txt"); err != nil || string(b) != "w\n" {
+		t.Errorf("read back %q %v", b, err)
+	}
+	if _, err := g.ReadFile("../outside"); err == nil {
+		t.Error("read outside the work tree")
+	}
+}
+
+func TestShellArg(t *testing.T) {
+	c := Command{Args: []string{"commit", "-m", "it's done", "--", "a b.txt", "HEAD~1", "@{u}"}}
+	if got := c.String(); got != `git commit -m 'it'\''s done' -- 'a b.txt' HEAD~1 @{u}` {
+		t.Errorf("%s", got)
+	}
+}
+
+// Staging chosen lines, and unstaging them again, through git apply.
+func TestPatchLines(t *testing.T) {
+	identity(t)
+	dir := t.TempDir()
+	run(t, dir, "init", "-q")
+	write(t, dir, "f.txt", "one\ntwo\nthree\nfour\nfive\n")
+	run(t, dir, "add", ".")
+	run(t, dir, "commit", "-q", "-m", "f")
+	write(t, dir, "f.txt", "one\nTWO\nthree\nfour and more\nfive\nsix\n")
+	g, _, _ := Open(dir)
+	ctx := context.Background()
+	f := git.FileStatus{Path: "f.txt", Kind: git.Tracked, Staged: '.', Unstaged: 'M'}
+	d, err := g.Diff(ctx, f, false)
+	if err != nil || len(d.Hunks) != 1 {
+		t.Fatalf("%d hunks, %v", len(d.Hunks), err)
+	}
+	// Stage only "two" → "TWO" (its - and + lines) and the added "six".
+	sel := map[int]bool{}
+	for j, l := range d.Hunks[0].Lines {
+		if l == "-two" || l == "+TWO" || l == "+six" {
+			sel[j] = true
+		}
+	}
+	apply := func(patch string, reverse bool) {
+		t.Helper()
+		args := []string{"apply", "--cached", "--recount", "--whitespace=nowarn"}
+		if reverse {
+			args = append(args, "--reverse")
+		}
+		if out, err := g.Exec(ctx, Command{Args: append(args, "-"), Stdin: patch}); err != nil {
+			t.Fatalf("%v\n%s\n%s", err, out, patch)
+		}
+	}
+	apply(d.PatchLines(0, sel, false), false)
+	if got := run(t, dir, "show", ":f.txt"); got != "one\nTWO\nthree\nfour\nfive\nsix" {
+		t.Errorf("index after staging lines:\n%s", got)
+	}
+	// Now unstage just "six" from the staged diff.
+	f.Staged, f.Unstaged = 'M', 'M'
+	sd, _ := g.Diff(ctx, f, true)
+	sel = map[int]bool{}
+	for j, l := range sd.Hunks[0].Lines {
+		if l == "+six" {
+			sel[j] = true
+		}
+	}
+	apply(sd.PatchLines(0, sel, true), true)
+	if got := run(t, dir, "show", ":f.txt"); got != "one\nTWO\nthree\nfour\nfive" {
+		t.Errorf("index after unstaging a line:\n%s", got)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "f.txt")); string(b) != "one\nTWO\nthree\nfour and more\nfive\nsix\n" {
+		t.Errorf("the work tree changed: %q", b)
+	}
+	if d.PatchLines(0, map[int]bool{}, false) != "" {
+		t.Error("a patch with no chosen change")
+	}
+}

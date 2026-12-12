@@ -35,7 +35,7 @@ func (m Model) selectedCommitID() string {
 
 func (m Model) viewGraph(w, h int) string {
 	p := m.panes[tabGraph]
-	return master(w, h, p.focus, m.graphTable, func(w, h int, focused bool) string {
+	return m.master(w, h, p.focus, m.graphTable, func(w, h int, focused bool) string {
 		id := m.selectedCommitID()
 		lines := m.commitLines(id, widget.CardInner(w))
 		return scrollCard("Commit "+git.Short(id), "", lines, p.scroll, w, h, focused)

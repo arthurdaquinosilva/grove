@@ -132,6 +132,10 @@ func (m Model) planLines(w int) []string {
 		}
 	}
 	out = append(out, "")
-	out = append(out, wrap("Nothing has run. To do it, run the command above in a terminal; grove will show the result.", w, style.S.Muted)...)
+	if len(m.plan.run) > 0 {
+		out = append(out, wrap("Nothing has run yet: enter runs it, esc goes back. If it goes wrong, z undoes it (the reflog keeps where HEAD was).", w, style.S.Muted)...)
+	} else {
+		out = append(out, wrap("Nothing has run. To do it, run the command above in a terminal; grove will show the result.", w, style.S.Muted)...)
+	}
 	return out
 }

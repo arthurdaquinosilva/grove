@@ -44,6 +44,9 @@ type Input struct {
 	Refs   []git.Ref
 	Target Target // unused by ForcePush
 	Dirty  int    // tracked files with uncommitted changes
+	// AutoStash is set when the rebase is run with --autostash, which
+	// stashes uncommitted changes first and restores them after.
+	AutoStash bool
 }
 
 // Node is one commit of a before or after graph.
@@ -270,6 +273,9 @@ func (p *Plan) rebase(ctx context.Context, src repo.Source, in Input) error {
 	who := in.where()
 	p.Title = fmt.Sprintf("Rebase %s onto %s", who, t.Name)
 	p.Command = "git rebase " + shellArg(t.Name)
+	if in.AutoStash {
+		p.Command = "git rebase --autostash " + shellArg(t.Name)
+	}
 	base, err := src.MergeBase(ctx, in.Head, t.Commit)
 	if err != nil {
 		return err
@@ -278,10 +284,23 @@ func (p *Plan) rebase(ctx context.Context, src repo.Source, in Input) error {
 	if p.Before, err = graph(ctx, src, []string{in.Head, t.Commit}, base, refs, in.Head); err != nil {
 		return err
 	}
+	// git says "up to date" only if the history since the target is
+	// linear (is_linear_history in builtin/rebase.c): with a merge in it,
+	// the rebase replays the commits and drops the merge.
+	linear := true
+	if base == t.Commit && base != in.Head {
+		since, err := src.RevList(ctx, repo.Query{Include: []string{in.Head}, Exclude: []string{t.Commit}})
+		if err != nil {
+			return err
+		}
+		for _, c := range since {
+			linear = linear && len(c.Parents) <= 1
+		}
+	}
 	switch {
 	case base == "":
 		return fmt.Errorf("%s and %s share no history", who, t.Name)
-	case base == t.Commit:
+	case base == t.Commit && linear:
 		p.Noop = true
 		p.After = clone(p.Before)
 		p.Summary = []string{fmt.Sprintf("%s already contains %s: there is nothing to replay, so git says \"Current branch is up to date\".", who, t.Name)}
@@ -348,7 +367,10 @@ func (p *Plan) rebase(ctx context.Context, src repo.Source, in Input) error {
 		p.Summary = append(p.Summary, fmt.Sprintf("%s %s not replayed: merge commits are dropped, and so are commits whose change %s already has (git compares patch-ids).",
 			capital(commits(skipped)), verb, t.Name))
 	}
-	if in.Dirty > 0 {
+	switch {
+	case in.Dirty > 0 && in.AutoStash:
+		p.Summary = append(p.Summary, fmt.Sprintf("The uncommitted changes in %s are stashed first and applied again after (--autostash); if they conflict with the new base, git keeps them in the stash.", files(in.Dirty)))
+	case in.Dirty > 0:
 		p.Warn = append(p.Warn, fmt.Sprintf("git refuses to start a rebase with uncommitted changes in %s: commit or stash them first (or set rebase.autoStash).", files(in.Dirty)))
 	}
 	if pushed := upstreamHas(in, p.Lost); pushed != "" {

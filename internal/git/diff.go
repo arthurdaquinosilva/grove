@@ -1,6 +1,7 @@
 package git
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -128,6 +129,79 @@ func (d FileDiff) Patch(i int) string {
 	h := d.Hunks[i]
 	b.WriteString(h.Header + "\n")
 	for _, l := range h.Lines {
+		b.WriteString(l + "\n")
+	}
+	return b.String()
+}
+
+// PatchLines is the diff with only some lines of hunk i, for `git apply
+// --cached` (and --reverse when reverse is set): sel holds indexes into
+// the hunk's Lines. To stage chosen lines of an unstaged diff, the lines
+// left out must stay as the index has them: an unchosen removal becomes
+// context, an unchosen addition is dropped. Unstaging chosen lines of a
+// staged diff, applied in reverse, is the mirror image: an unchosen
+// addition is context (it stays in the index), an unchosen removal is
+// dropped. It returns "" when no chosen line is a change.
+func (d FileDiff) PatchLines(i int, sel map[int]bool, reverse bool) string {
+	if !d.Whole(i) {
+		return ""
+	}
+	for _, l := range d.Header {
+		// A file being created or deleted cannot be half there: stage it
+		// whole.
+		if strings.HasPrefix(l, "new file mode") || strings.HasPrefix(l, "deleted file mode") {
+			return ""
+		}
+	}
+	h := d.Hunks[i]
+	keepAs, drop := byte('-'), byte('+') // what an unchosen line of each kind turns into
+	if reverse {
+		keepAs, drop = '+', '-'
+	}
+	var body []string
+	oldN, newN, changes := 0, 0, 0
+	kept := false // whether the line a "\ No newline" marker belongs to was kept
+	for j, l := range h.Lines {
+		if l == "" {
+			continue
+		}
+		c := l[0]
+		switch {
+		case c == '\\':
+			if kept {
+				body = append(body, l)
+			}
+			continue
+		case c == ' ':
+		case sel[j] && (c == '+' || c == '-'):
+			changes++
+		case c == keepAs:
+			l, c = " "+l[1:], ' '
+		case c == drop:
+			kept = false
+			continue
+		}
+		kept = true
+		body = append(body, l)
+		if c != '+' {
+			oldN++
+		}
+		if c != '-' {
+			newN++
+		}
+	}
+	if changes == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, l := range d.Header {
+		b.WriteString(l + "\n")
+	}
+	// git apply --recount trusts the lines over the counts, but keep them
+	// right anyway; the new side starts where the old one does, give or
+	// take the lines this patch adds above it, which apply works out.
+	fmt.Fprintf(&b, "@@ -%d,%d +%d,%d @@\n", h.OldStart, oldN, h.OldStart, newN)
+	for _, l := range body {
 		b.WriteString(l + "\n")
 	}
 	return b.String()

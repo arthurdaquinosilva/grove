@@ -1,7 +1,8 @@
 # grove
 
 A terminal UI for git that explains what it shows: the commit graph and the objects behind it, the index, branches,
-the reflog, and a preview of what a rebase, reset, cherry-pick or force-push would do before it runs.
+the reflog and the stash. It does the everyday work of lazygit, with lazygit's keys, and previews what a rebase,
+reset, cherry-pick or force-push would do before it runs.
 
 ![The graph, and a commit as git stores it](docs/graph.svg)
 
@@ -22,37 +23,51 @@ what would make it faster. `grove --debug FILE` logs every git command grove run
 
 ## Views
 
+grove uses lazygit's keys (`?` lists them all) and explains each thing it shows.
+
 - **Graph** (1): every branch's history in lanes, newest first. The side panel shows the selected commit exactly
   as git stores it (its tree, parents, author and committer lines), the top of its tree with blob ids and sizes,
-  and the files it changed, each as the blob it was before and after.
+  and the files it changed. On a commit: reword (`r`), squash (`s`), fixup (`f`), drop (`d`), edit (`e`), move
+  (`ctrl+j`/`ctrl+k`), amend the staged changes into it (`A`), revert (`t`), copy and paste for cherry-pick (`C`,
+  `V`), reset to it (`g`), branch or tag it (`n`, `T`), bisect (`b`).
 - **Changes** (2): every path whose HEAD, index and work tree versions differ, with all three blob ids side by
-  side and the staged and unstaged diffs. `s` stages and `u` unstages a file; in the detail (`enter`) they stage
-  and unstage single hunks.
-- **Branches** (3): local branches, remote-tracking branches and tags, how far each is ahead of and behind HEAD,
-  and its upstream.
+  side and the staged and unstaged diffs. `space` stages or unstages a file, `a` everything; in the detail
+  (`enter`) `space` stages single lines (`v` for a range) or hunks (`a` switches), and a conflicted file's
+  conflicts are resolved one by one (`o` ours, `t` theirs, `b` both). `c` commits, `A` amends, `x` and `D`
+  discard, `s` stashes, `i` ignores.
+- **Branches** (3): local branches, remote-tracking branches, tags and remotes (`[` `]` switch), how far each is
+  ahead of and behind HEAD, and its upstream. Check out, create, rename, delete (locally or on the remote), merge,
+  rebase onto, fast-forward, set the upstream, push tags, add and edit remotes.
 - **Reflog** (4): every place HEAD has been. Commits no branch or tag reaches any more are marked ×: only the
   reflog keeps them, and `b` puts a branch on one to keep it for good.
-- **Learn** (5): objects, refs, the index, packfiles, merge-base, the reflog, and why `git status` is slow on huge
-  repositories.
+- **Stash** (5): apply, pop, drop, rename, or turn a stash into a branch.
+- **Learn** (6): objects, refs, the index, packfiles, merge-base, the reflog, the stash, how history is rewritten,
+  and why `git status` is slow on huge repositories.
+
+Everywhere: push (`P`), pull (`p`), fetch (`f`), undo and redo through the reflog (`z`, `Z`), continue or abort a
+rebase or merge (`m`), the command log (`@`), a shell command (`:`).
 
 ## What will this do?
 
-Select a branch or commit and press `r` (rebase onto it), `x` (reset --hard to it), `c` (cherry-pick it) or `P`
-(force-push the current branch). grove draws the graph before and after, lists the commits that would be created
-and those no branch would reach any more, and warns about what could go wrong, such as uncommitted changes that
-`reset --hard` would destroy. Nothing runs: grove shows the command to type.
+Before anything that rewrites history or throws commits away (a rebase onto a branch, `reset --hard`, a
+cherry-pick, a force push, an undo that moves a branch back), grove draws the graph before and after, lists the
+commits that would be created and those no branch would reach any more, and warns about what could go wrong, such
+as uncommitted changes that `reset --hard` would destroy. `enter` runs it; `esc` goes back. Smaller rewrites
+(squash, drop, reword) ask first, and everything grove ran is in the command log (`@`), with what git said.
 
 ![What would git rebase do?](docs/rebase.svg)
 
-## How it reads git
+## How it runs git
 
 grove runs the `git` command for everything, in machine formats (`-z`, `--porcelain=v2`, NUL-separated
 `--format`), so it sees exactly what git sees, with your configuration. It reads with `GIT_OPTIONAL_LOCKS=0`, so
 its background refresh never takes the index lock from your own commands, and `GIT_NO_LAZY_FETCH=1`, so looking at
-a partial clone never goes to the network. The only commands that change anything are `git add`,
-`git restore --staged`, `git apply --cached` (staging) and `git branch` (rescuing a lost commit), and only when you
-press `s`, `u` or `b`. (Cherry-pick previews ask `git merge-tree`, which writes objects no ref keeps; git's usual
-garbage collection removes them.)
+a partial clone never goes to the network. Commands that change the repository run only when you press a key for them. They run with your configuration and
+hooks, without a terminal (`GIT_TERMINAL_PROMPT=0`, so a password prompt fails instead of hanging; `t` then reruns
+the command in the terminal), and with grove writing the rebase to-do list and the commit message where git would
+open an editor. Interactive rebases use full commit ids and refuse ranges with merges, so a rewrite never
+flattens a merge by accident. (Cherry-pick previews ask `git merge-tree`, which writes objects no ref keeps; git's
+usual garbage collection removes them.)
 
 Previews are checked against git itself: a test makes random repositories, runs the real rebase, reset,
 cherry-pick or push, and compares what git created and orphaned with what grove said. Cherry-pick previews use

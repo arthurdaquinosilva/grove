@@ -42,7 +42,14 @@ What grove should do, as agreed when it was planned (2026-12-11). Like pulse, it
 - `internal/graph`: lays out lanes, one row per commit; pure, fuzzed.
 - `internal/plan`: "What will this do?": the before and after graphs and the commits a rebase, reset,
   cherry-pick or force-push would create or leave unreachable. It asks the Source and changes nothing.
-- `internal/ui`: views. `theme.go` says what each colour means; keep it true.
+- `internal/ops`: the commands behind history edits (squash, fixup, drop, edit, reword, move, amend into, reset
+  author, autosquash): an interactive rebase with a to-do list grove writes, full ids, one line per commit. It
+  refuses ranges with merges. Tested against real git.
+- `Source.Exec` runs every command that changes the repository: no terminal, no editor (grove supplies the to-do
+  list and message), the user's config and hooks. The Demo answers `ErrDemo` except for staging and branches.
+- `internal/ui`: views (`view_*.go`) and what their keys do (`act_*.go`, `staging.go`, with lazygit's keys,
+  as the user chose). `interact.go` holds menus, prompts, questions, the commit box and the command log; all
+  follow DESIGN.md: no modals. `theme.go` says what each colour means; keep it true.
 
 ## Working here
 
@@ -52,6 +59,9 @@ What grove should do, as agreed when it was planned (2026-12-11). Like pulse, it
   776-commit history, git.git as a blobless partial clone (86k commits, 1000 refs: loads in under a second), an
   empty repository, detached HEAD, a mid-merge conflict, a submodule, a worktree, and non-UTF-8 and escape-laden
   paths and messages.
+- Anything that rewrites history or can lose commits is previewed (a plan with `run` set, run by enter) or asked
+  about first; everything grove runs goes to the command log. `ops_test.go` in `internal/ui` drives real
+  repositories through the keys: add a test there for each new action.
 - Previews must say what git will do: `TestPreviewsMatchGit` runs the real command in random repositories and
   compares (`make verify` for 100 of them). Change `internal/plan` only with it passing.
 - git 2.23 is the minimum (`git.MinVersion`); newer features need a fallback, and `make test-git-versions` runs the

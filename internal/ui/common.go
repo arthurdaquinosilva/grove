@@ -29,7 +29,13 @@ func split(w int) (list, detail int) {
 
 // master lays out a list card and its detail card: side by side when
 // there is room, otherwise one at a time, the detail when it has focus.
-func master(w, h int, focus bool, list func(w, h int) string, detail func(w, h int, focused bool) string) string {
+// A menu, the commit box, a failure or the command log takes the detail's
+// place, focused.
+func (m Model) master(w, h int, focus bool, list func(w, h int) string, detail func(w, h int, focused bool) string) string {
+	if _, open := m.side(1, 1); open {
+		focus = true
+		detail = func(w, h int, _ bool) string { s, _ := m.side(w, h); return s }
+	}
 	if w >= sideBySide {
 		lw, dw := split(w)
 		return layout.Row(list(lw, h), detail(dw, h, focus))

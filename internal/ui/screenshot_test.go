@@ -25,10 +25,12 @@ func TestScreenshots(t *testing.T) {
 	shots := []struct{ file, title, keys string }{
 		{"graph", "grove: the graph, and a commit as git stores it", "1 down down down down down down down down"},
 		{"changes", "grove: HEAD, the index and the work tree", "2 enter"},
-		{"branches", "grove: branches, ahead and behind", "3 down down down down down"},
-		{"rebase", "grove: what would git rebase do?", "3 down down down down down r"},
+		{"branches", "grove: branches, ahead and behind", "3 down down"},
+		{"rebase", "grove: what would git rebase do?", "3 ] down r"},
 		{"reflog", "grove: the reflog, and a lost commit", "4 down down down down down"},
-		{"learn", "grove: learn", "5"},
+		{"stash", "grove: the stash", "5"},
+		{"menu", "grove: reset, with what each kind does", "1 down g"},
+		{"learn", "grove: learn", "6"},
 	}
 	base := demoModel(150, 42)
 	for _, sh := range shots {

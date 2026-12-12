@@ -1,6 +1,7 @@
 package git
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -168,6 +169,15 @@ func TestParseMergeTree(t *testing.T) {
 
 // The parsers read whatever git prints, and repositories are hostile: no
 // input may make them panic.
+func TestParseRemotes(t *testing.T) {
+	in := "remote.origin.url\ngit@github.com:a/b.git\x00remote.my.fork.url\nhttps://x/y\x00remote.my.fork.pushurl\nssh://push\x00junk\x00"
+	got := ParseRemotes([]byte(in))
+	want := []RemoteConfig{{"origin", "git@github.com:a/b.git", "git@github.com:a/b.git"}, {"my.fork", "https://x/y", "ssh://push"}}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("%v\nwant %v", got, want)
+	}
+}
+
 func FuzzParsers(f *testing.F) {
 	f.Add([]byte(sampleDiff))
 	f.Add([]byte("1 MM N... 100644 100644 100644 a b c\x002 R. x\x00"))
@@ -184,9 +194,42 @@ func FuzzParsers(f *testing.F) {
 		d := ParseDiff(b)
 		for i := range d.Hunks {
 			d.Patch(i)
+			d.PatchLines(i, map[int]bool{0: true, 1: true, 3: true}, false)
+			d.PatchLines(i, map[int]bool{2: true}, true)
 		}
 		ParseTrack(string(b))
 		ParseMergeTree(b)
 		ParseVersion(string(b))
+		ParseRemotes(b)
+		lines := strings.Split(string(b), "\n")
+		for _, c := range ParseConflicts(lines) {
+			Resolve(lines, c, "both")
+		}
 	})
+}
+
+func TestParseConflicts(t *testing.T) {
+	text := "a\n<<<<<<< HEAD\nours 1\nours 2\n||||||| base\nbase\n=======\ntheirs\n>>>>>>> feature\nb\n<<<<<<< HEAD\nx\n=======\n>>>>>>> other\n<<<<<<< broken\nno end\n"
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	cs := ParseConflicts(lines)
+	if len(cs) != 2 {
+		t.Fatalf("%d conflicts: %+v", len(cs), cs)
+	}
+	c := cs[0]
+	if fmt.Sprintf("%v %v %v %s %s", c.Ours, c.Base, c.Theirs, c.OursLabel, c.TheirsLabel) != "[ours 1 ours 2] [base] [theirs] HEAD feature" {
+		t.Errorf("%+v", c)
+	}
+	if len(cs[1].Theirs) != 0 || cs[1].TheirsLabel != "other" {
+		t.Errorf("%+v", cs[1])
+	}
+	got := strings.Join(Resolve(lines, c, "both"), "\n")
+	if !strings.HasPrefix(got, "a\nours 1\nours 2\ntheirs\nb\n<<<<<<< HEAD") {
+		t.Errorf("both:\n%s", got)
+	}
+	if got := Resolve(lines, cs[1], "theirs"); len(got) != len(lines)-4 {
+		t.Errorf("theirs: %d lines", len(got))
+	}
+	if ParseConflicts([]string{"<<<<<<<< not a marker", "=======", ">>>>>>>"}) != nil {
+		t.Error("an 8-character marker")
+	}
 }

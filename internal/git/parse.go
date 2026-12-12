@@ -318,3 +318,51 @@ func ParseMergeTree(b []byte) (tree string, conflicts []string) {
 	}
 	return f[0], conflicts
 }
+
+// RemoteConfig is a configured remote.
+type RemoteConfig struct {
+	Name     string
+	FetchURL string
+	PushURL  string // as FetchURL unless remote.<name>.pushurl is set
+}
+
+// ParseRemotes reads `git config -z --get-regexp '^remote\..*\.(url|pushurl)$'`:
+// "remote.<name>.url\n<value>\0" records. A remote's name may itself
+// contain dots, so the key is split at its last one.
+func ParseRemotes(b []byte) []RemoteConfig {
+	var out []RemoteConfig
+	at := map[string]int{}
+	for _, rec := range strings.Split(string(b), "\x00") {
+		key, val, ok := strings.Cut(rec, "\n")
+		if !ok || !strings.HasPrefix(key, "remote.") {
+			continue
+		}
+		dot := strings.LastIndexByte(key, '.')
+		if dot <= len("remote.") {
+			continue
+		}
+		name, field := key[len("remote."):dot], key[dot+1:]
+		i, seen := at[name]
+		if !seen {
+			i = len(out)
+			at[name] = i
+			out = append(out, RemoteConfig{Name: name})
+		}
+		switch field {
+		case "url":
+			if out[i].FetchURL == "" {
+				out[i].FetchURL = val
+			}
+		case "pushurl":
+			if out[i].PushURL == "" {
+				out[i].PushURL = val
+			}
+		}
+	}
+	for i := range out {
+		if out[i].PushURL == "" {
+			out[i].PushURL = out[i].FetchURL
+		}
+	}
+	return out
+}

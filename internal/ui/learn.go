@@ -2,7 +2,7 @@ package ui
 
 import "github.com/arthurdaquinosilva/tuikit/learn"
 
-// topics explain what grove shows. Each names its exact source, so a
+// topics explain what grove shows and does. Each names its exact source, so a
 // curious reader can go and look.
 var topics = []learn.Topic{
 	{
@@ -82,6 +82,23 @@ var topics = []learn.Topic{
 		Source: ".git/HEAD",
 		Body: []string{
 			"When .git/HEAD holds a commit id instead of \"ref: refs/heads/…\", HEAD is detached: commits you make move HEAD alone, and no branch follows them. As soon as you check out something else, nothing reaches them but the reflog. grove shows a detached HEAD in yellow; git switch -c <name> turns where you are into a branch.",
+		},
+	},
+	{
+		Title:  "How squash, reword and drop are done",
+		Source: "git rebase -i · .git/rebase-merge/git-rebase-todo",
+		Body: []string{
+			"Commits cannot be edited, so every change to an old commit is a rebase: git checks out the commit below the oldest one involved and replays the rest from a to-do list, one line each (pick, squash, fixup, reword, edit, drop). git normally opens the list in your editor; grove writes it instead, through GIT_SEQUENCE_EDITOR, so squash (s) is exactly \"pick A, squash B\" and git does the rest. The command log (@) shows each to-do list grove wrote.",
+			"A fixup! commit (F) is a note to do this later: its message names the commit it belongs to, and git rebase -i --autosquash (S) moves it under that commit and folds it in. Amending into an old commit (A) is the two steps at once.",
+			"Every replayed commit is new, so everything above the change gets a new id; the old ones are only in the reflog afterwards. That is also why undo (z) works: it moves the branch back to where the reflog says it was.",
+		},
+	},
+	{
+		Title:  "The stash is a commit",
+		Source: "refs/stash · git log -g refs/stash · git show stash@{0}",
+		Body: []string{
+			"git stash records the work tree and the index as commits that no branch reaches: one whose tree is the index, and one whose tree is the work tree with HEAD and that index commit as parents (a third holds untracked files with -u). refs/stash points at the newest, and its reflog keeps the rest: stash@{1} is simply refs/stash's previous value, which is why dropping one renumbers the others.",
+			"Apply (space in the Stash view) merges those changes into the work tree and keeps the entry; pop (g) drops it when the apply succeeds. A dropped stash is unreachable but still in the object store until gc, and git fsck --unreachable can find it.",
 		},
 	},
 }

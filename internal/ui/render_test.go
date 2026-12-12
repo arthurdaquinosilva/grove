@@ -86,15 +86,22 @@ var screens = []struct{ name, keys string }{
 	{"changes-untracked", "2 end"},
 	{"branches", "3"},
 	{"branches-remote", "3 down down down down down"},
-	{"plan-rebase", "3 down down down down down r"},
-	{"plan-reset", "3 down down down down down x"},
-	{"plan-cherry-pick", "3 down down c"},
-	{"plan-force-push", "3 P"},
-	{"plan-noop", "3 end r"},
+	{"branches-tags", "3 ] ]"},
+	{"branches-remotes", "3 ["},
+	{"branches-menu", "3 down d"},
+	{"plan-rebase", "3 ] down r"},
+	{"plan-reset", "3 ] down g h"},
+	{"plan-cherry-pick", "1 down C 3 V"},
+	{"plan-noop", "3 down r"},
 	{"reflog", "4"},
 	{"reflog-lost", "4 down down down down down"},
 	{"reflog-question", "4 down down down down down b"},
-	{"learn", "5"},
+	{"stash", "5"},
+	{"stash-detail", "5 enter"},
+	{"commit-box", "2 c"},
+	{"prompt", "2 s"},
+	{"graph-menu", "1 down g"},
+	{"learn", "6"},
 	{"help", "?"},
 }
 
@@ -190,17 +197,34 @@ func TestGraphDetailShowsTheObject(t *testing.T) {
 func TestRebasePreview(t *testing.T) {
 	style.Set("mono")
 	defer style.Set("dark")
-	frame := press(demoModel(160, 48), "3", "down", "down", "down", "down", "down", "r").View()
-	for _, want := range []string{"Rebase main onto origin/main", "git rebase origin/main", "Before", "After", "+ 2 new commits",
-		"× 2 unreachable", "No longer reachable", "new ", "Nothing has run"} {
+	frame := press(toRef(t, demoModel(160, 48), "origin/main"), "r").View()
+	for _, want := range []string{"Rebase main onto origin/main", "git rebase --autostash origin/main", "Before", "After", "+ 2 new commits",
+		"× 2 unreachable", "No longer reachable", "new ", "enter runs it"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("preview lacks %q:\n%s", want, frame)
 		}
 	}
-	m := press(demoModel(160, 48), "3", "down", "down", "down", "down", "down", "r", "esc").(Model)
+	m := press(toRef(t, demoModel(160, 48), "origin/main"), "r", "esc").(Model)
 	if m.plan != nil {
 		t.Error("esc should close the preview")
 	}
+}
+
+// toRef selects the ref named short in Branches.
+func toRef(t *testing.T, m tea.Model, short string) tea.Model {
+	t.Helper()
+	m = press(m, "3")
+	for tab := 0; tab < numSub; tab++ {
+		for i := 0; i < m.(Model).branchLen(); i++ {
+			if r := m.(Model).selectedRef(); r != nil && r.Short == short {
+				return m
+			}
+			m = press(m, "down")
+		}
+		m = press(m, "]", "home")
+	}
+	t.Fatalf("no ref %s", short)
+	return m
 }
 
 func TestReflogMarksLostCommits(t *testing.T) {
@@ -231,17 +255,17 @@ func TestStaging(t *testing.T) {
 	if f := m.(Model).selectedFile(); f.Path != "README.md" || f.HasStaged() {
 		t.Fatalf("selected %+v", f)
 	}
-	m = press(m, "s")
+	m = press(m, " ")
 	if f := m.(Model).selectedFile(); f.Path != "README.md" || !f.HasStaged() || f.HasUnstaged() {
-		t.Fatalf("after s: %+v", f)
+		t.Fatalf("after space: %+v", f)
 	}
-	m = press(m, "u")
+	m = press(m, " ")
 	if f := m.(Model).selectedFile(); f.HasStaged() || !f.HasUnstaged() {
-		t.Fatalf("after u: %+v", f)
+		t.Fatalf("after space again: %+v", f)
 	}
 	// limiter.go has a staged hunk and two unstaged ones: stage the
-	// second unstaged hunk alone.
-	m = press(m, "up", "enter", "down", "s")
+	// second unstaged hunk alone, by hunk (a).
+	m = press(m, "up", "enter", "a", "down", " ")
 	f := m.(Model).selectedFile()
 	d := m.(Model).diffs[f.Path]
 	if d == nil || d.loading {

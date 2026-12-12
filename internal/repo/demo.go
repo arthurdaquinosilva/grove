@@ -26,6 +26,7 @@ type Demo struct {
 	refs    map[string]string // full name → commit
 	head    string            // the branch HEAD names
 	reflog  []git.ReflogEntry
+	stashes []git.ReflogEntry
 	files   []demoFile
 	stamp   int
 }
@@ -82,6 +83,10 @@ var demoSpec = []struct {
 	{"wip", "jsonlog", "ana", 50 * time.Hour, "WIP: try a token bucket limiter", "A internal/server/limiter.go"},
 	{"limiter", "jsonlog", "ana", 26 * time.Hour, "Add a rate limiter", "A internal/server/limiter.go,M internal/server/server.go"},
 	{"retry", "limiter", "ana", 3 * time.Hour, "Retry failed health checks twice", "M internal/server/server.go"},
+	// Stash commits: no ref but refs/stash reaches them, so the graph
+	// leaves them out, as git log --all --exclude=refs/stash does.
+	{"stash1", "limiter", "ana", 20 * time.Hour, "On main: try a smaller burst", "M internal/server/limiter.go"},
+	{"stash0", "retry", "ana", 70 * time.Minute, "WIP on main: Retry failed health checks twice", "M internal/server/server.go,M README.md"},
 }
 
 var demoAuthors = map[string][2]string{
@@ -161,6 +166,13 @@ func NewDemo() *Demo {
 	for i := range d.reflog {
 		d.reflog[i].Index = i
 		d.reflog[i].Subject = d.byID[d.reflog[i].ID].Subject
+	}
+	d.stashes = []git.ReflogEntry{
+		{ID: keys["stash0"], Index: 0, Time: ago(70.0 / 60), Action: "WIP on main", Message: "Retry failed health checks twice"},
+		{ID: keys["stash1"], Index: 1, Time: ago(20), Action: "On main", Message: "try a smaller burst"},
+	}
+	for i := range d.stashes {
+		d.stashes[i].Subject = d.byID[d.stashes[i].ID].Subject
 	}
 	d.files = demoFiles()
 	return d

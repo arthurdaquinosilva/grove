@@ -61,34 +61,94 @@ long
 takes, with what would make it faster.
 It changes nothing.
 .SH KEYS
+grove uses lazygit's keys.
+.B ?
+lists them all, view by view.
+.SS Everywhere
 .TP
-.B 1 \(en 5, tab
-Switch view.
+.B 1 \(en 6, tab
+Switch view: Graph, Changes, Branches, Reflog, Stash, Learn.
 .TP
-.B \(ua \(da j k, pgup pgdn, g G
+.B \(ua \(da j k, pgup pgdn , ., home end < >
 Select, or scroll a detail.
 .TP
-.B enter \(->, esc \(<-
+.B enter \(-> l, esc \(<- h
 Into the detail, and back.
 .TP
-.B r x c P
-Preview what
-.B git rebase
-onto,
-.B git reset \-\-hard
-to, or
-.B git cherry\-pick
-of the selected commit would do; or
-.BR "git push \-\-force\-with\-lease" .
+.B P p f
+Push (offering a previewed force push when the remote has moved on), pull,
+fetch.
 .TP
-.B s space, u
-Stage and unstage the selected file, or in its detail the selected hunk.
+.B z Z
+Undo and redo, by moving HEAD back and forth through the reflog.
+An undo that would leave commits unreachable is previewed first.
 .TP
-.B b
-In the Reflog, create a branch at the entry's commit (grove asks first).
+.B m
+Continue, abort or skip a rebase, merge, cherry\-pick or revert in progress.
 .TP
-.B ? h, q ctrl+c
+.B @ : R
+The command log, a shell command, refresh.
+.TP
+.B ? , q ctrl+c
 Help, and quit.
+.SS Graph
+.TP
+.B space r R s f d e
+Check out the commit; reword it (in grove, or in your editor); squash or
+fix it up into the commit below; drop it; stop at it to edit.
+.TP
+.B ctrl+j ctrl+k A F S a t
+Move it down or up; amend the staged changes into it; create a
+.B fixup!
+commit for it; autosquash; reset its author; revert it.
+.TP
+.B C V g n T b y o
+Copy for cherry\-pick, paste; reset to it (soft, mixed, or hard, previewed);
+new branch, tag; bisect; copy its id or message; open it in the browser.
+.SS Changes
+.TP
+.B space a c w C A
+Stage or unstage the file, or everything; commit (w: without hooks;
+C: in your editor); amend the last commit.
+.TP
+.B x D s S i e o M
+Discard the file's changes; discard or reset everything; stash; stash
+options; ignore the file; edit or open it; resolve its conflicts.
+.TP
+.B enter
+In the detail,
+.B space
+stages or unstages the selected line
+.RB ( v
+selects a range) or hunk
+.RB ( a
+switches), and in a conflicted file
+.BR o ,
+.B t
+and
+.B b
+keep ours, theirs or both of the selected conflict.
+.SS Branches
+.TP
+.B [ ]
+Local branches, remote\-tracking branches, tags, remotes.
+.TP
+.B space n c \- F d R
+Check out; new branch; check out by name; the previous branch; force check
+out; delete (here or on the remote); rename.
+.TP
+.B M r f u T P g o
+Merge into the current branch; rebase it onto this one (previewed);
+fast\-forward; set the upstream; tag; push a tag; reset to it; open a pull
+request.
+.SS Reflog and Stash
+.TP
+.B space n b g C
+Reflog: check out the entry, new branch, a branch to rescue a lost commit,
+reset to it, copy for cherry\-pick.
+.TP
+.B space g d n r
+Stash: apply, pop, drop, new branch from it, rename.
 .SH WHAT GROVE CHANGES
 grove reads with
 .BR GIT_OPTIONAL_LOCKS=0 ,
@@ -97,15 +157,18 @@ commands, and with
 .BR GIT_NO_LAZY_FETCH=1 ,
 so looking at a partial clone never fetches from the network (git 2.44 and
 newer).
-It changes the repository only when you press a key that says so:
-.B git add
-and
-.B git restore \-\-staged
-(s and u on a file),
-.B git apply \-\-cached
-(on a hunk) and
-.B git branch
-(b in the Reflog).
+It changes the repository only when you press a key for it, with the
+command git would run from the command line, your configuration and hooks
+included.
+Commands run without a terminal
+.RB ( GIT_TERMINAL_PROMPT=0 ):
+one that needs a password or passphrase fails, and
+.B t
+runs it again in the terminal.
+Where git would open an editor, grove writes the commit message or the
+interactive rebase's to\-do list itself; the command log
+.RB ( @ )
+shows every command and to\-do list, and what git said.
 Cherry\-pick previews ask
 .B git merge\-tree
 whether a pick would conflict, which writes objects into the object store

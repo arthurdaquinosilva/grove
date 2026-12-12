@@ -37,6 +37,7 @@ const (
 	tabChanges
 	tabBranches
 	tabReflog
+	tabStash
 	tabLearn
 	numTabs
 )
@@ -46,6 +47,7 @@ var tabs = []chrome.Tab{
 	{Name: "Changes", Short: "Chg"},
 	{Name: "Branches", Short: "Br"},
 	{Name: "Reflog", Short: "Ref"},
+	{Name: "Stash", Short: "St"},
 	{Name: "Learn"},
 }
 
@@ -75,6 +77,7 @@ type pane struct {
 	cur    widget.Cursor
 	focus  bool // keys go to the detail card
 	scroll int  // the detail card's first line
+	anchor int  // the other end of a range selection (v), or -1
 }
 
 // Model is the Bubble Tea model.
@@ -102,6 +105,8 @@ type Model struct {
 	refs    []git.Ref            // in display order
 	reflog  []git.ReflogEntry
 	lost    map[string]bool // commits only the reflog reaches
+	stashes []git.ReflogEntry
+	remotes []git.RemoteConfig
 
 	status     *git.Status
 	statusErr  error
@@ -114,17 +119,27 @@ type Model struct {
 
 	plan     *planView
 	question *question
+	menu     *menuState
+	prompt   *promptState
+	commit   *commitBox
+	failure  *failure
 	learn    viewport.Model
+
+	branchTab    int // the Branches sub-tab: local, remote, tags, remotes
+	branchCurs   [4]widget.Cursor
+	stashDetails map[string]*commitDetail
+	copied       []string // commits copied for cherry-picking (C), oldest first when pasted
+	line         int      // the selected line in the Changes detail, for line staging
+	lineMode     bool     // the Changes detail selects lines, not hunks
+	conflict     int      // the selected conflict in a conflicted file
+	running      string   // the command running now
+	log          []logEntry
+	showLog      bool
+	logScroll    int
 
 	note      string
 	noteErr   bool
 	noteUntil time.Time
-}
-
-// question is a pending confirmation, asked in the footer.
-type question struct {
-	msg string
-	yes func() tea.Cmd
 }
 
 // New returns the initial model.
@@ -132,7 +147,10 @@ func New(opts Options) Model {
 	m := Model{
 		version: opts.Version, clock: opts.Now, interval: opts.Interval, src: opts.Source,
 		details: map[string]*commitDetail{}, diffs: map[string]*fileDiff{}, learn: viewport.New(0, 0),
-		lost: map[string]bool{},
+		lost: map[string]bool{}, stashDetails: map[string]*commitDetail{},
+	}
+	for i := range m.panes {
+		m.panes[i].anchor = -1
 	}
 	if m.clock == nil {
 		m.clock = time.Now
@@ -214,8 +232,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyStatus(msg)
 		return m, m.ensure()
 	case detailMsg:
-		m.details[msg.id] = msg.d
+		if msg.stash {
+			m.stashDetails[msg.id] = msg.d
+		} else {
+			m.details[msg.id] = msg.d
+		}
 		return m, nil
+	case opMsg:
+		return m.applyOp(msg)
+	case builtMsg:
+		if msg.err != nil {
+			m.setNote(msg.err.Error(), true)
+			return m, nil
+		}
+		return msg.then(m, msg.cmds)
+	case messageMsg:
+		if msg.err != nil {
+			m.setNote(msg.err.Error(), true)
+			return m, nil
+		}
+		return msg.then(m, msg.msg)
 	case diffMsg:
 		m.diffs[msg.path] = msg.d
 		m.clampHunk()
@@ -225,15 +261,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.plan.p, m.plan.err, m.plan.loading = msg.p, msg.err, false
 		}
 		return m, nil
-	case actionMsg:
-		if msg.err != nil {
-			m.setNote(msg.err.Error(), true)
-		} else if msg.note != "" {
-			m.setNote(msg.note, false)
-		}
-		m.diffs = map[string]*fileDiff{}
-		m.statusBusy, m.busy = true, true
-		return m, tea.Batch(m.loadStatus(), m.startReload())
 	case tea.KeyMsg:
 		return m.handleKey(msg)
 	case tea.MouseMsg:
@@ -258,6 +285,7 @@ func (m *Model) apply(r repoMsg) {
 	m.info, m.stamp = r.info, r.stamp
 	git.SetAbbrev(r.info.Abbrev)
 	m.commits, m.reflog, m.lost = r.commits, r.reflog, r.lost
+	m.stashes, m.remotes = r.stashes, r.remotes
 	m.index = make(map[string]int, len(m.commits))
 	gc := make([]graph.Commit, len(m.commits))
 	for i, c := range m.commits {
@@ -285,14 +313,28 @@ func (m *Model) apply(r repoMsg) {
 	if i, ok := m.index[selected]; ok {
 		m.panes[tabGraph].cur.Pos = i
 	}
-	for i, ref := range m.refs {
+	for i, ref := range m.branchRefs() {
 		if ref.Name == selRef {
 			m.panes[tabBranches].cur.Pos = i
 		}
 	}
 	m.panes[tabGraph].cur.Pos = min(m.panes[tabGraph].cur.Pos, max(0, len(m.commits)-1))
-	m.panes[tabBranches].cur.Pos = min(m.panes[tabBranches].cur.Pos, max(0, len(m.refs)-1))
+	m.panes[tabBranches].cur.Pos = min(m.panes[tabBranches].cur.Pos, max(0, m.branchLen()-1))
 	m.panes[tabReflog].cur.Pos = min(m.panes[tabReflog].cur.Pos, max(0, len(m.reflog)-1))
+	m.panes[tabStash].cur.Pos = min(m.panes[tabStash].cur.Pos, max(0, len(m.stashes)-1))
+	// Copied commits stay while something still reaches them, a ref or the
+	// reflog.
+	inReflog := map[string]bool{}
+	for _, e := range m.reflog {
+		inReflog[e.ID] = true
+	}
+	var keep []string
+	for _, id := range m.copied {
+		if _, ok := m.index[id]; ok || inReflog[id] {
+			keep = append(keep, id)
+		}
+	}
+	m.copied = keep
 }
 
 func (m *Model) applyStatus(s statusMsg) {
@@ -354,6 +396,11 @@ func (m Model) ensure() tea.Cmd {
 			m.details[e.ID] = &commitDetail{loading: true}
 			return m.loadDetail(e.ID)
 		}
+	case tabStash:
+		if e := m.selectedStash(); e != nil && m.stashDetails[e.ID] == nil {
+			m.stashDetails[e.ID] = &commitDetail{loading: true}
+			return m.loadStashDetail(e.ID)
+		}
 	}
 	return nil
 }
@@ -387,6 +434,8 @@ func (m Model) header() chrome.Header {
 // much is uncommitted.
 func (m Model) stateItem() string {
 	switch {
+	case m.running != "":
+		return style.FG(colMod()).Render("⟳ ") + style.S.Subtle.Render(cut(repo.Clean(m.running), 40))
 	case m.info.State != "":
 		return style.FG(colDel()).Render("● ") + style.S.Bold.Render(m.info.State)
 	case m.status == nil:
@@ -428,10 +477,12 @@ func (m Model) View() string {
 		body = m.viewBranches(bw, bh)
 	case m.tab == tabReflog:
 		body = m.viewReflog(bw, bh)
+	case m.tab == tabStash:
+		body = m.viewStash(bw, bh)
 	}
-	footer := chrome.Footer(hints, m.noteText(), m.w)
-	if m.question != nil {
-		footer = chrome.Question(m.question.msg, m.w)
+	footer := m.footer()
+	if m.help {
+		footer = chrome.Footer(hints, "", m.w)
 	}
 	return chrome.Screen{Header: m.header(), Body: body, Footer: footer}.Render(m.w, m.h)
 }

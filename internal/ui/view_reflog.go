@@ -29,7 +29,7 @@ func (m Model) selectedReflog() *git.ReflogEntry {
 
 func (m Model) viewReflog(w, h int) string {
 	p := m.panes[tabReflog]
-	return master(w, h, p.focus, m.reflogTable, func(w, h int, focused bool) string {
+	return m.master(w, h, p.focus, m.reflogTable, func(w, h int, focused bool) string {
 		title := "Entry"
 		if e := m.selectedReflog(); e != nil {
 			title = fmt.Sprintf("HEAD@{%d}", e.Index)

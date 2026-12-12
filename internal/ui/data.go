@@ -27,6 +27,8 @@ type repoMsg struct {
 	refs    []git.Ref
 	reflog  []git.ReflogEntry
 	lost    map[string]bool
+	stashes []git.ReflogEntry
+	remotes []git.RemoteConfig
 	err     error
 }
 
@@ -56,7 +58,13 @@ func (m Model) startReload() tea.Cmd {
 		for i, e := range r.reflog {
 			ids[i] = e.ID
 		}
-		r.lost, r.err = src.Unreachable(c, ids)
+		if r.lost, r.err = src.Unreachable(c, ids); r.err != nil {
+			return r
+		}
+		if r.stashes, r.err = src.Stashes(c); r.err != nil {
+			return r
+		}
+		r.remotes, r.err = src.Remotes(c)
 		return r
 	}
 }
@@ -92,8 +100,20 @@ type commitDetail struct {
 }
 
 type detailMsg struct {
-	id string
-	d  *commitDetail
+	id    string
+	d     *commitDetail
+	stash bool
+}
+
+// loadStashDetail reads a stash entry: its commit is the work tree as it
+// was, with HEAD then as its first parent.
+func (m Model) loadStashDetail(id string) tea.Cmd {
+	load := m.loadDetail(id)
+	return func() tea.Msg {
+		msg := load().(detailMsg)
+		msg.stash = true
+		return msg
+	}
 }
 
 func (m Model) loadDetail(id string) tea.Cmd {
@@ -103,7 +123,7 @@ func (m Model) loadDetail(id string) tea.Cmd {
 		defer cancel()
 		d := &commitDetail{}
 		if d.obj, d.err = src.Object(c, id); d.err != nil {
-			return detailMsg{id, d}
+			return detailMsg{id: id, d: d}
 		}
 		var parents []string
 		for _, l := range strings.Split(d.obj.Body, "\n") {
@@ -125,7 +145,7 @@ func (m Model) loadDetail(id string) tea.Cmd {
 			d.against = parents[0]
 		}
 		d.changes, d.err = src.Changes(c, d.against, id)
-		return detailMsg{id, d}
+		return detailMsg{id: id, d: d}
 	}
 }
 
@@ -138,7 +158,10 @@ type fileDiff struct {
 	err              error
 	status           git.FileStatus // the status it was read for
 	staged, unstaged git.FileDiff
-	work             string // blob id the work tree's version would get
+	work             string         // blob id the work tree's version would get
+	lines            []string       // a conflicted file's lines, as the work tree has them
+	conflicts        []git.Conflict // and the conflicts in them
+	eol              bool           // whether the file ends with a newline
 }
 
 type diffMsg struct {
@@ -152,6 +175,18 @@ func (m Model) loadDiff(f git.FileStatus) tea.Cmd {
 		c, cancel := ctx()
 		defer cancel()
 		d := &fileDiff{status: f}
+		if f.Conflicted() {
+			b, err := src.ReadFile(f.Path)
+			if err != nil {
+				d.err = err
+				return diffMsg{f.Path, d}
+			}
+			text := string(b)
+			d.eol = strings.HasSuffix(text, "\n")
+			d.lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+			d.conflicts = git.ParseConflicts(d.lines)
+			return diffMsg{f.Path, d}
+		}
 		if f.HasStaged() {
 			if d.staged, d.err = src.Diff(c, f, true); d.err != nil {
 				return diffMsg{f.Path, d}
@@ -167,23 +202,6 @@ func (m Model) loadDiff(f git.FileStatus) tea.Cmd {
 	}
 }
 
-// actionMsg reports a command grove ran that changed the repository.
-type actionMsg struct {
-	note string
-	err  error
-}
-
-func (m Model) act(note string, f func(context.Context) error) tea.Cmd {
-	return func() tea.Msg {
-		c, cancel := ctx()
-		defer cancel()
-		if err := f(c); err != nil {
-			return actionMsg{err: err}
-		}
-		return actionMsg{note: note}
-	}
-}
-
 // planView is the "what will this do?" screen.
 type planView struct {
 	op      plan.Op
@@ -191,6 +209,8 @@ type planView struct {
 	err     error
 	loading bool
 	scroll  int
+	run     []repo.Command // what enter runs; none for a preview only
+	note    string         // what to say once it ran
 }
 
 type planMsg struct {
@@ -202,6 +222,13 @@ type planMsg struct {
 func (m Model) loadPlan(op plan.Op, t plan.Target) tea.Cmd {
 	src := m.src
 	in := plan.Input{Head: m.info.Head, Branch: m.info.Branch, Refs: m.allRefs(), Target: t}
+	if m.plan != nil {
+		for _, c := range m.plan.run {
+			for _, a := range c.Args {
+				in.AutoStash = in.AutoStash || a == "--autostash"
+			}
+		}
+	}
 	if m.status != nil {
 		for _, f := range m.status.Files {
 			if f.Kind != git.Untracked && f.Kind != git.Ignored {

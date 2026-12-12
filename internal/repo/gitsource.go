@@ -103,7 +103,8 @@ func (g *Git) state() string {
 // so it is cheap even in a huge repository.
 func (g *Git) Stamp() string {
 	var b strings.Builder
-	for _, f := range []string{"HEAD", "index", "packed-refs", "logs/HEAD", "FETCH_HEAD", "ORIG_HEAD", "MERGE_HEAD", "rebase-merge", "rebase-apply"} {
+	for _, f := range []string{"HEAD", "index", "packed-refs", "logs/HEAD", "FETCH_HEAD", "ORIG_HEAD", "MERGE_HEAD", "rebase-merge", "rebase-apply",
+		"CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "logs/refs/stash"} {
 		if fi, err := os.Stat(filepath.Join(g.gitDir, f)); err == nil {
 			fmt.Fprintf(&b, "%s:%d:%d;", f, fi.Size(), fi.ModTime().UnixNano())
 		}
