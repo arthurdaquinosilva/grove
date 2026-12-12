@@ -627,9 +627,15 @@ func draw(l *dline, w int, gutter string, sel bool) []string {
 	}
 	gw := runewidth.StringWidth(gutter) + 3 // " " + sign + " "
 	tw := w - gw
-	gut := style.S.Faint.Render(gutter) + cellStyle(signCol, bg, false, sel).Render(" "+sign+" ")
+	// A custom patch's mark leads the gutter, in the colour that marks
+	// what grove holds for you.
+	mark := ""
+	if rest, ok := strings.CutPrefix(gutter, "●"); ok {
+		mark, gutter = cellStyle(colMod(), bg, false, sel).Bold(true).Render("●"), rest
+	}
+	gut := mark + style.S.Faint.Render(gutter) + cellStyle(signCol, bg, false, sel).Render(" "+sign+" ")
 	if l.sign == '-' || l.sign == '+' {
-		gut = cellStyle(style.C.Muted, bg, false, sel).Render(gutter) + cellStyle(signCol, bg, false, sel).Bold(true).Render(" "+sign+" ")
+		gut = mark + cellStyle(style.C.Muted, bg, false, sel).Render(gutter) + cellStyle(signCol, bg, false, sel).Bold(true).Render(" "+sign+" ")
 	}
 	blank := cellStyle(style.C.Faint, bg, false, sel).Render(strings.Repeat(" ", max(0, gw)))
 	if tw < 1 {
