@@ -125,7 +125,7 @@ func (m Model) commitsKey(k string) (Model, tea.Cmd) {
 						d = -1
 					}
 					p := &m.panes[tabGraph]
-					p.cur.Move(d, m.listLen(), m.listRows())
+					m.moveList(tabGraph, &p.cur, d)
 					return m, nil
 				}, cmds...)
 			})

@@ -1,16 +1,18 @@
-// Package graph lays out a commit graph in lanes, one row per commit, the
+// Package graph lays out a commit graph in lanes, one line per commit, the
 // way `git log --graph` does but with box-drawing lines:
 //
 //	●     Merge branch 'feature/auth'
 //	├─╮
 //	│ ●   Add session cookies
-//
-// is drawn instead as
-//
-//	●─╮   Merge branch 'feature/auth'
-//	│ ●   Add session cookies
 //	● │   Bump dependencies
-//	●─╯   Load configuration
+//	├─╯
+//	●     Load configuration
+//
+// A commit's dot only ever meets vertical lines: where lanes split or join,
+// the horizontal line goes on a line of its own, above the commit (lanes
+// that end at it) or below it (a merge's other parents). Terminals draw
+// box-drawing lines at the middle of the cell, but a font puts ● where it
+// likes, so a line meeting the dot from the side would miss its middle.
 //
 // Each lane is two cells wide: the line and a gap that horizontal
 // connections cross. Commits must come children before parents (git's
@@ -62,11 +64,26 @@ var glyphs = [16]rune{
 	Up | Down | Left | Right: '┼',
 }
 
-// Row is one commit's line of the graph.
+// Row is one commit's lines of the graph.
 type Row struct {
 	Commit int    // index into the commits Layout was given
 	Col    int    // the commit's lane
-	Cells  []Cell // two per lane
+	Above  []Cell // lanes ending at the commit, joining its lane; nil when none
+	Cells  []Cell // the commit's own line, two cells per lane
+	Below  []Cell // lines to a merge's other parents; nil when none
+}
+
+// Lines is the row's lines in order: Above if any, Cells, Below if any.
+func (r Row) Lines() [][]Cell {
+	var out [][]Cell
+	if r.Above != nil {
+		out = append(out, r.Above)
+	}
+	out = append(out, r.Cells)
+	if r.Below != nil {
+		out = append(out, r.Below)
+	}
+	return out
 }
 
 // Commit is what Layout needs to know of a commit.
@@ -101,89 +118,114 @@ func Layout(commits []Commit) []Row {
 		if hadAbove {
 			col = targets[0]
 		} else {
-			col = free(lanes, nil)
+			col = free(lanes)
 			if col == len(lanes) {
 				lanes = append(lanes, lane{})
 			}
 			lanes[col] = lane{want: c.ID, color: nextColor()}
 		}
-		width := len(lanes)
-		cells := make([]Cell, 2*width+2*len(c.Parents))
-		for k := range cells {
-			cells[k].Lane = -1
-		}
-		// Lanes passing by keep going.
-		for j, l := range lanes {
-			if l.want != "" && j != col && !contains(targets, j) {
-				cells[2*j] = Cell{Dirs: Up | Down, Lane: l.color}
+		row := Row{Commit: i, Col: col}
+		// An empty id would mark a lane free: such a parent is dropped.
+		var parents []string
+		for _, p := range c.Parents {
+			if p != "" {
+				parents = append(parents, p)
 			}
 		}
+		size := 2*(len(lanes)+len(parents)) + 2
+
+		// Above: the lanes that end here turn into this commit's lane.
+		if len(targets) > 1 {
+			cells := passing(lanes, size, -1)
+			for _, t := range targets[1:] {
+				cells[2*t].Dirs = Up
+				connect(cells, col, t, lanes[t].color)
+			}
+			for _, t := range targets[1:] {
+				lanes[t] = lane{}
+			}
+			row.Above = trim(cells)
+		}
+
+		// The commit's line: its dot, and the lanes passing by.
+		cells := passing(lanes, size, col)
 		node := Cell{Node: true, Lane: lanes[col].color}
 		if hadAbove {
 			node.Dirs |= Up
 		}
-		// Lanes that end here.
-		closing := map[int]bool{}
-		for _, t := range targets[min(1, len(targets)):] {
-			closing[t] = true
-			cells[2*t].Dirs |= Up
-			cells[2*t].Lane = lanes[t].color
-			connect(cells, col, t, lanes[t].color)
-			lanes[t] = lane{}
-		}
-		// The first parent continues in this lane; the others join lanes
-		// that already expect them or start new ones.
-		if len(c.Parents) == 0 {
+		if len(parents) == 0 {
 			lanes[col] = lane{}
 		} else {
-			lanes[col].want = c.Parents[0]
+			lanes[col].want = parents[0]
 			node.Dirs |= Down
 		}
-		for _, p := range c.Parents[min(1, len(c.Parents)):] {
-			j := -1
-			for k, l := range lanes {
-				if k != col && l.want == p && !closing[k] {
-					j = k
-					break
+		cells[2*col] = node
+		row.Cells = trim(cells)
+
+		// Below: the first parent continues in this lane; the others join
+		// lanes that already expect them or start new ones.
+		if len(parents) > 1 {
+			cells := passing(lanes, size, -1)
+			for _, p := range parents[1:] {
+				j := -1
+				for k, l := range lanes {
+					if k != col && l.want == p {
+						j = k
+						break
+					}
 				}
-			}
-			if j < 0 {
-				j = free(lanes, closing)
-				if j == len(lanes) {
-					lanes = append(lanes, lane{})
+				if j < 0 {
+					j = free(lanes)
+					if j == len(lanes) {
+						lanes = append(lanes, lane{})
+					}
+					lanes[j] = lane{want: p, color: nextColor()}
+					cells[2*j].Dirs |= Down
+					cells[2*j].Lane = lanes[j].color
 				}
-				lanes[j] = lane{want: p, color: nextColor()}
-				cells[2*j].Dirs |= Down
+				connect(cells, col, j, lanes[j].color)
 			}
-			cells[2*j].Lane = lanes[j].color
-			connect(cells, col, j, lanes[j].color)
+			row.Below = trim(cells)
 		}
-		cells[2*col] = mergeNode(cells[2*col], node)
-		// Drop trailing free lanes, and the cells beyond the last line.
+		// Drop trailing free lanes.
 		for len(lanes) > 0 && lanes[len(lanes)-1].want == "" {
 			lanes = lanes[:len(lanes)-1]
 		}
-		last := 0
-		for k, cell := range cells {
-			if cell.Dirs != 0 || cell.Node {
-				last = k
-			}
-		}
-		rows = append(rows, Row{Commit: i, Col: col, Cells: cells[:last+1]})
+		rows = append(rows, row)
 	}
 	return rows
 }
 
-func mergeNode(existing, node Cell) Cell {
-	node.Dirs |= existing.Dirs
-	return node
+// passing is a line of size cells with a vertical line for every lane in
+// use but skip.
+func passing(lanes []lane, size, skip int) []Cell {
+	cells := make([]Cell, size)
+	for k := range cells {
+		cells[k].Lane = -1
+	}
+	for j, l := range lanes {
+		if l.want != "" && j != skip {
+			cells[2*j] = Cell{Dirs: Up | Down, Lane: l.color}
+		}
+	}
+	return cells
 }
 
-// free finds a lane to reuse: the first one free and not ending in this
-// row, or one past the end.
-func free(lanes []lane, closing map[int]bool) int {
+// trim drops the cells beyond the last line.
+func trim(cells []Cell) []Cell {
+	last := 0
+	for k, c := range cells {
+		if c.Dirs != 0 || c.Node {
+			last = k
+		}
+	}
+	return cells[:last+1]
+}
+
+// free finds a lane to reuse: the first one free, or one past the end.
+func free(lanes []lane) int {
 	for j, l := range lanes {
-		if l.want == "" && !closing[j] {
+		if l.want == "" {
 			return j
 		}
 	}
@@ -208,20 +250,11 @@ func connect(cells []Cell, a, b, color int) {
 	}
 }
 
-func contains(s []int, v int) bool {
-	for _, x := range s {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
-
 // Width is the widest row, in cells.
 func Width(rows []Row) int {
 	w := 0
 	for _, r := range rows {
-		w = max(w, len(r.Cells))
+		w = max(w, len(r.Above), len(r.Cells), len(r.Below))
 	}
 	return w
 }

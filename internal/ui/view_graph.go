@@ -25,6 +25,71 @@ const (
 // graphMax is the widest the graph column gets: lanes beyond it are cut.
 const graphMax = 24
 
+// gline is a line of the Graph list: a commit's own, or one joining lanes
+// above or below it, which the selection skips.
+type gline struct {
+	commit int
+	cells  []graph.Cell
+	own    bool
+}
+
+// graphLines lists the lines of the graph and, for each commit, its own.
+func graphLines(rows []graph.Row) ([]gline, []int) {
+	lines := make([]gline, 0, len(rows))
+	lineOf := make([]int, len(rows))
+	for i, r := range rows {
+		if r.Above != nil {
+			lines = append(lines, gline{commit: i, cells: r.Above})
+		}
+		lineOf[i] = len(lines)
+		lines = append(lines, gline{commit: i, cells: r.Cells, own: true})
+		if r.Below != nil {
+			lines = append(lines, gline{commit: i, cells: r.Below})
+		}
+	}
+	return lines, lineOf
+}
+
+// graphCursor is the Graph list's cursor in lines: the selected commit's
+// own line, and the stored offset, which counts lines.
+func (m Model) graphCursor(cur widget.Cursor) widget.Cursor {
+	if len(m.lineOf) == 0 {
+		return widget.Cursor{}
+	}
+	pos := max(0, min(len(m.lineOf)-1, cur.Pos))
+	own := m.lineOf[pos]
+	first, last := own, own
+	if first > 0 && m.glines[first-1].commit == pos {
+		first--
+	}
+	if last+1 < len(m.glines) && m.glines[last+1].commit == pos {
+		last++
+	}
+	// Show the lines joining the commit's lanes where there is room; its
+	// own line always.
+	c := widget.Cursor{Pos: last, Offset: cur.Offset}
+	n, rows := len(m.glines), m.listRows()
+	c.Scroll(n, rows)
+	c.Pos = first
+	c.Scroll(n, rows)
+	c.Pos = own
+	c.Scroll(n, rows)
+	return c
+}
+
+// graphCount says which commits the lines first to last show, counted
+// from 1: a line joining lanes counts for nothing.
+func (m Model) graphCount(first, last int) (from, to, total int) {
+	from, to = m.glines[first].commit+1, m.glines[last].commit+1
+	if f := m.glines[first]; !f.own && m.lineOf[f.commit] < first {
+		from++ // the line below a commit out of view
+	}
+	if l := m.glines[last]; !l.own && m.lineOf[l.commit] > last {
+		to-- // the line above a commit out of view
+	}
+	return from, to, len(m.commits)
+}
+
 func (m Model) selectedCommitID() string {
 	p := m.panes[tabGraph].cur.Pos
 	if p >= 0 && p < len(m.commits) {
@@ -54,11 +119,18 @@ func (m Model) graphTable(w, h int) string {
 		{ID: gcWhen, Title: "WHEN", Width: 4, Right: true, Prio: 1},
 		{ID: gcID, Title: "ID", Width: idw(), Prio: 3},
 	}
-	cell := func(i int, c widget.Column, sel bool) string {
-		cm := m.commits[i]
+	cell := func(l int, c widget.Column, sel bool) string {
+		gl := m.glines[l]
+		cm := m.commits[gl.commit]
+		if !gl.own {
+			if c.ID == gcGraph {
+				return layout.Fit(graphCells(gl.cells, c.Width, false, false, nil), c.Width)
+			}
+			return ""
+		}
 		switch c.ID {
 		case gcGraph:
-			return layout.Fit(graphCells(m.rows[i], c.Width, cm.ID == m.info.Head, sel, nil), c.Width)
+			return layout.Fit(graphCells(gl.cells, c.Width, cm.ID == m.info.Head, sel, nil), c.Width)
 		case gcMessage:
 			subject := repo.Clean(cm.Subject)
 			labels := m.labels(cm.ID, sel)
@@ -99,7 +171,8 @@ func (m Model) graphTable(w, h int) string {
 		info = style.FG(colMod()).Render("▼ ") + style.S.Subtle.Render(cut(repo.Clean(filterText(m.filter)), max(0, w/2)))
 		empty = "No commit matches the filter: ctrl+s changes it, esc removes it."
 	}
-	t := widget.Table{Columns: cols, Rows: len(m.commits), Cell: cell, Cursor: m.panes[tabGraph].cur, Empty: empty}
+	t := widget.Table{Columns: cols, Rows: len(m.glines), Cell: cell, Cursor: m.graphCursor(m.panes[tabGraph].cur), Empty: empty,
+		Count: m.graphCount}
 	return t.Render("Graph", info, w, h, !m.panes[tabGraph].focus)
 }
 

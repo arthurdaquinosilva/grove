@@ -39,7 +39,8 @@ What grove should do, as agreed when it was planned (2026-12-11). Like pulse, it
 - `internal/repo`: `Source`, what grove reads, with `Git` (the git command) and `Demo` (the made-up "lantern"
   repository behind tests, screenshots and `--demo`; keep it realistic: tests and docs/*.svg depend on it).
   `Clean` makes repository text safe to draw.
-- `internal/graph`: lays out lanes, one row per commit; pure, fuzzed.
+- `internal/graph`: lays out lanes, a row per commit, with lines above or below it where lanes join or split, so a
+  dot only ever meets vertical lines (a font puts ● where it likes; box-drawing lines sit mid-cell); pure, fuzzed.
 - `internal/plan`: "What will this do?": the before and after graphs and the commits a rebase, reset,
   cherry-pick or force-push would create or leave unreachable. It asks the Source and changes nothing.
 - `internal/ops`: the commands behind history edits (squash, fixup, drop, edit, reword, move, amend into, reset

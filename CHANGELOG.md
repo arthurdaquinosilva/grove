@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The graph draws lanes joining and splitting on lines of their own, above or below the commit (`├─╯`, `├─╮`),
+  so a commit's dot only ever meets vertical lines: many fonts set ● below the middle of the line, so a line
+  meeting it from the side missed its middle. The selection skips these lines, and the Graph's "1–10 of 55"
+  counts commits.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added
