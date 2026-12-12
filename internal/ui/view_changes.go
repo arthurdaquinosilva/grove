@@ -70,7 +70,7 @@ func (m Model) viewChanges(w, h int) string {
 		if f != nil {
 			title = format.Truncate(repo.Clean(f.Path), max(8, w-20))
 		}
-		lines, _, _ := m.fileLines(widget.CardInner(w))
+		lines, _, _, _ := m.fileLines(widget.CardInner(w))
 		return scrollCard(title, m.stagingInfo(), lines, p.scroll, w, h, focused)
 	})
 }

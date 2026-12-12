@@ -29,6 +29,7 @@ func TestScreenshots(t *testing.T) {
 		{"rebase", "grove: what would git rebase do?", "3 ] down r"},
 		{"reflog", "grove: the reflog, and a lost commit", "4 down down down down down"},
 		{"stash", "grove: the stash", "5"},
+		{"diff", "grove: a commit's file, old and new side by side", "1 down enter down enter"},
 		{"menu", "grove: reset, with what each kind does", "1 down g"},
 		{"learn", "grove: learn", "6"},
 	}

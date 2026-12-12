@@ -43,14 +43,14 @@ func TestDiffFollowsTheWorkTree(t *testing.T) {
 	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 	m = run(m, m.Init())
 	m = press(m, "2")
-	if f := m.View(); !strings.Contains(f, "+two") {
+	if f := m.View(); !strings.Contains(f, "two") {
 		t.Fatalf("no diff:\n%s", f)
 	}
 	write("one\ntwo\nthree\n")
 	_, cmd := m.Update(tickMsg{})
 	m = run(m, cmd)
 	m = run(m, m.(Model).ensure())
-	if f := m.View(); !strings.Contains(f, "+three") {
+	if f := m.View(); !strings.Contains(f, "three") {
 		t.Errorf("the diff did not follow the work tree:\n%s", f)
 	}
 }

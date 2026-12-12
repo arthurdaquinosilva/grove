@@ -163,12 +163,12 @@ func (m Model) viewFiles(w, h int) string {
 	if _, open := m.side(1, 1); open {
 		return m.master(w, h, true, list, diff)
 	}
-	if w >= sideBySide {
-		lw, dw := split(w)
-		return layout.Row(list(lw, h), diff(dw, h, f.focus))
-	}
 	if f.focus {
 		return diff(w, h, true)
+	}
+	if w >= sideBySide {
+		lw, dw := split(w)
+		return layout.Row(list(lw, h), diff(dw, h, false))
 	}
 	return list(w, h)
 }
@@ -209,10 +209,7 @@ func (m Model) changeDiffLines(w int) []string {
 	if len(d.d.Hunks) == 0 && !d.d.Binary && ch.Status != 'R' {
 		out = append(out, style.S.Muted.Render("no line changes (a mode change, or an empty file)"))
 	}
-	for _, h := range d.d.Hunks {
-		out = append(out, "", style.FG(style.C.Accent).Render(format.Truncate(repo.Clean(h.Header), w)))
-		out = append(out, diffLines(h, w)...)
-	}
+	out = append(out, renderDiff(ch.Path, d.d, w)...)
 	return out
 }
 
@@ -221,7 +218,7 @@ func (m Model) commitFilesKey(k string) (tea.Model, tea.Cmd) {
 	f := m.cfiles[m.tab]
 	_, chs := m.filesDetail()
 	if f.focus {
-		lines := m.changeDiffLines(widget.CardInner(detailWidth(m.bodyWidth())))
+		lines := m.changeDiffLines(widget.CardInner(m.detailW()))
 		switch k {
 		case "left", "h":
 			f.focus = false
@@ -294,7 +291,7 @@ func (m Model) filesClick(x, y int) (tea.Model, tea.Cmd) {
 	f := m.cfiles[m.tab]
 	wide := m.bodyWidth() >= sideBySide
 	_, x0, x1 := m.tableGeometry()
-	if (wide && x >= x1) || (!wide && f.focus) {
+	if (wide && x >= x1) || f.focus {
 		if _, key := m.selectedChange(); key != "" {
 			f.focus = true
 		}

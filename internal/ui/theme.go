@@ -21,7 +21,10 @@ import (
 //     conflict, theirs: the side coming in. Ours, HEAD's side, is accent.
 //
 // The graph's lanes use their own cycle of hues only to tell one line from
-// another; they mean nothing else, and mono draws them all alike.
+// another; they mean nothing else, and mono draws them all alike. So does
+// syntax highlighting in a diff (splitdiff.go), which never uses green or
+// red: in a diff those are the tints of added and removed lines, blended
+// from the theme's green and red into its background.
 func colHead() lipgloss.Color   { return style.C.Accent }
 func colLocal() lipgloss.Color  { return style.C.Teal }
 func colRemote() lipgloss.Color { return style.C.Purple }

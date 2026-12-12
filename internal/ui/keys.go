@@ -194,13 +194,15 @@ func (m Model) listLen() int {
 
 // detailLines is the current tab's detail card content.
 func (m Model) detailLines() []string {
-	bw, _ := m.bodySize()
-	w := widget.CardInner(detailWidth(bw))
+	w := widget.CardInner(m.detailW())
+	if m.filesOpen() {
+		return m.changeDiffLines(w)
+	}
 	switch m.tab {
 	case tabGraph:
 		return m.commitLines(m.selectedCommitID(), w)
 	case tabChanges:
-		l, _, _ := m.fileLines(w)
+		l, _, _, _ := m.fileLines(w)
 		return l
 	case tabBranches:
 		return m.branchDetail(w)
@@ -529,7 +531,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			f := m.cfiles[m.tab]
 			_, _, x1 := m.tableGeometry()
 			if f.focus || (m.bodyWidth() >= sideBySide && msg.X > x1) {
-				lines := m.changeDiffLines(widget.CardInner(detailWidth(m.bodyWidth())))
+				lines := m.changeDiffLines(widget.CardInner(m.detailW()))
 				f.scroll = clampScroll(f.scroll+map[string]int{"up": -3, "down": 3}[key], len(lines), m.detailRows())
 				m.cfiles[m.tab] = f
 				return m, nil
@@ -565,8 +567,8 @@ func (m Model) click(x, y int) (tea.Model, tea.Cmd) {
 	y0, x0, x1 := m.tableGeometry()
 	p := &m.panes[m.tab]
 	wide := bw >= sideBySide
-	if (wide && x >= x1) || (!wide && p.focus) {
-		return m.clickDetail(y)
+	if (wide && x >= x1 && !m.fullDetail()) || ((!wide || m.fullDetail()) && p.focus) {
+		return m.clickDetail(x, y)
 	}
 	if !wide && p.focus || x < x0 || x >= x1 || y < y0 || y >= y0+m.listRows() {
 		return m, nil
@@ -593,7 +595,7 @@ func (m Model) click(x, y int) (tea.Model, tea.Cmd) {
 
 // clickDetail focuses the detail and, in a diff in Changes, selects the
 // clicked line (or conflict).
-func (m Model) clickDetail(y int) (tea.Model, tea.Cmd) {
+func (m Model) clickDetail(x, y int) (tea.Model, tea.Cmd) {
 	p := &m.panes[m.tab]
 	var cmd tea.Cmd
 	if !p.focus {
@@ -611,7 +613,7 @@ func (m Model) clickDetail(y int) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	bw, _ := m.bodySize()
-	_, hunkRows, rows := m.fileLines(widget.CardInner(detailWidth(bw)))
+	_, hunkRows, rows, hits := m.fileLines(widget.CardInner(m.detailW()))
 	if f := m.selectedFile(); f != nil && f.Conflicted() {
 		for i, r := range rows {
 			if row >= r {
@@ -620,8 +622,20 @@ func (m Model) clickDetail(y int) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	}
-	for i, r := range rows {
-		if r == row {
+	if hit, ok := hits.rows[row]; ok {
+		// The detail's text starts after the card's border and padding.
+		_, x0, x1 := m.tableGeometry()
+		if bw >= sideBySide && !m.fullDetail() {
+			x0 = x1
+		}
+		i := hit[0]
+		if hits.split && x-(x0+3) > hits.left {
+			i = hit[1]
+		}
+		if i < 0 { // an empty side: the line on the other one
+			i = max(hit[0], hit[1])
+		}
+		if i >= 0 {
 			m.lineMode, m.line, p.anchor = true, i, -1
 			return m, cmd
 		}

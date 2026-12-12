@@ -28,6 +28,9 @@ The first version.
 - Staging by line, and resolving conflicts one by one (ours, theirs or both).
 - As in lazygit, enter on a commit (or a reflog entry or a stash) lists the files it changed, and enter on a
   file shows its diff; c checks a file out as it was in that commit.
+- Diffs look like git-split-diffs: the old and new versions side by side (one column when narrow) with line
+  numbers, syntax highlighting in the theme's colours, tinted removed and added lines, and the words that changed
+  within a line picked out. An open diff takes the whole width.
 - Clicks work as in lazygit: a row selects it, the selected row again opens its detail, and a click in a diff
   selects that line (or conflict) to stage.
 - Learn: objects, refs, the index, packfiles, merge-base, the reflog, the stash, how history is rewritten, and why

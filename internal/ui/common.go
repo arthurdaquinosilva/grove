@@ -11,7 +11,6 @@ import (
 	"github.com/arthurdaquinosilva/grove/internal/git"
 	"github.com/arthurdaquinosilva/grove/internal/graph"
 	"github.com/arthurdaquinosilva/grove/internal/repo"
-	"github.com/arthurdaquinosilva/tuikit/format"
 	"github.com/arthurdaquinosilva/tuikit/layout"
 	"github.com/arthurdaquinosilva/tuikit/style"
 	"github.com/arthurdaquinosilva/tuikit/widget"
@@ -35,6 +34,8 @@ func (m Model) master(w, h int, focus bool, list func(w, h int) string, detail f
 	if _, open := m.side(1, 1); open {
 		focus = true
 		detail = func(w, h int, _ bool) string { s, _ := m.side(w, h); return s }
+	} else if m.fullDetail() {
+		return detail(w, h, true)
 	}
 	if w >= sideBySide {
 		lw, dw := split(w)
@@ -44,6 +45,28 @@ func (m Model) master(w, h int, focus bool, list func(w, h int) string, detail f
 		return detail(w, h, true)
 	}
 	return list(w, h)
+}
+
+// fullDetail reports whether the detail takes the whole body: an open
+// diff does, as git-split-diffs uses the whole terminal, so the old and
+// new versions fit side by side.
+func (m Model) fullDetail() bool {
+	if _, open := m.side(1, 1); open {
+		return false
+	}
+	if m.filesOpen() {
+		return m.cfiles[m.tab].focus
+	}
+	return m.tab == tabChanges && m.panes[tabChanges].focus
+}
+
+// detailW is the width of the current tab's detail card.
+func (m Model) detailW() int {
+	bw, _ := m.bodySize()
+	if m.fullDetail() {
+		return bw
+	}
+	return detailWidth(bw)
 }
 
 // detailWidth is the width of the detail card in a body w wide.
@@ -237,26 +260,6 @@ func changeWord(c byte, plain bool) string {
 		return word
 	}
 	return style.FG(col).Render(word)
-}
-
-// diffLines colours a hunk's lines, cut to w cells.
-func diffLines(h git.Hunk, w int) []string {
-	var out []string
-	for _, l := range h.Lines {
-		l = repo.Clean(strings.ReplaceAll(l, "\t", "    "))
-		l = format.Truncate(l, w)
-		switch {
-		case strings.HasPrefix(l, "+"):
-			out = append(out, style.FG(colAdd()).Render(l))
-		case strings.HasPrefix(l, "-"):
-			out = append(out, style.FG(colDel()).Render(l))
-		case strings.HasPrefix(l, "\\"):
-			out = append(out, style.S.Faint.Render(l))
-		default:
-			out = append(out, style.S.Subtle.Render(l))
-		}
-	}
-	return out
 }
 
 // plural is "1 file" or "3 files".

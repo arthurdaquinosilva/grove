@@ -56,7 +56,7 @@ screenshots: ## write docs/*.svg from the demo repository
 FUZZTIME ?= 30s
 
 fuzz: ## run every fuzz target for FUZZTIME each (default 30s)
-	@for pkg in ./internal/git ./internal/graph; do \
+	@for pkg in ./internal/git ./internal/graph ./internal/ui; do \
 		for t in $$(go test -list '^Fuzz' $$pkg | grep '^Fuzz'); do \
 			echo "== $$pkg $$t"; go test $$pkg -run '^$$' -fuzz "^$$t\$$" -fuzztime $(FUZZTIME) || exit 1; \
 		done; \

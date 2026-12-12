@@ -32,7 +32,8 @@ grove uses lazygit's keys (`?` lists them all) and explains each thing it shows.
   (`ctrl+j`/`ctrl+k`), amend the staged changes into it (`A`), revert (`t`), copy and paste for cherry-pick (`C`,
   `V`), reset to it (`g`), branch or tag it (`n`, `T`), bisect (`b`).
 - **Changes** (2): every path whose HEAD, index and work tree versions differ, with all three blob ids side by
-  side and the staged and unstaged diffs. `space` stages or unstages a file, `a` everything; in the detail
+  side and the staged and unstaged diffs, drawn as git-split-diffs draws them: old and new side by side with line
+  numbers, syntax highlighting, and the words that changed picked out (one column when the terminal is narrow). `space` stages or unstages a file, `a` everything; in the detail
   (`enter`) `space` stages single lines (`v` for a range) or hunks (`a` switches), and a conflicted file's
   conflicts are resolved one by one (`o` ours, `t` theirs, `b` both). `c` commits, `A` amends, `x` and `D`
   discard, `s` stashes, `i` ignores.

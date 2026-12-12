@@ -332,8 +332,7 @@ func TestDetailTextFits(t *testing.T) {
 			if mm.plan != nil {
 				continue
 			}
-			bw, _ := mm.bodySize()
-			w := detailWidth(bw) - 6
+			w := mm.detailW() - 6
 			for _, l := range mm.detailLines() {
 				if lw := ansi.StringWidth(ansi.Strip(l)); lw > w {
 					t.Errorf("%dx%d %s: detail line is %d wide, the card %d: %q", sz[0], sz[1], s.name, lw, w, ansi.Strip(l))
@@ -415,8 +414,7 @@ func TestLongAbbreviations(t *testing.T) {
 			if m.plan != nil || s.name == "learn" || s.name == "help" {
 				continue
 			}
-			bw, _ := m.bodySize()
-			w := detailWidth(bw) - 6
+			w := m.detailW() - 6
 			for _, l := range m.detailLines() {
 				if lw := ansi.StringWidth(ansi.Strip(l)); lw > w {
 					t.Errorf("%dx%d %s: detail line is %d wide, the card %d: %q", sz[0], sz[1], s.name, lw, w, ansi.Strip(l))
@@ -489,7 +487,7 @@ func TestClickFileThenDiffLine(t *testing.T) {
 	if len(refs) < 2 {
 		t.Fatalf("%d changed lines", len(refs))
 	}
-	lx, ly := find(m, "+See docs/deploy.md", true)
+	lx, ly := find(m, "See docs/deploy.md", true)
 	m = click(m, lx, ly)
 	mm := m.(Model)
 	if !mm.lineMode || mm.line >= len(refs) {
@@ -499,7 +497,8 @@ func TestClickFileThenDiffLine(t *testing.T) {
 	if l := mm.diffs["README.md"].unstaged.Hunks[r.hunk].Lines[r.idx]; l != "+See docs/deploy.md to run it under systemd." {
 		t.Errorf("selected %q, want the clicked + line", l)
 	}
-	// A click on another file in the list leaves the diff for it.
+	// The diff takes the whole width; esc brings the list back.
+	m = press(m, "esc")
 	x, y = find(m, "notes.txt", false)
 	m = click(m, x, y)
 	if f := m.(Model).selectedFile(); f == nil || f.Path != "notes.txt" || m.(Model).panes[tabChanges].focus {

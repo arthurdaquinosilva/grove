@@ -85,14 +85,24 @@ func (m Model) stagingInfo() string {
 // diffs between them, or its conflicts. It returns where each hunk
 // starts and the row of each lineRef (or each conflict), to scroll the
 // selection into view.
-func (m Model) fileLines(w int) (out []string, hunkRows, rows []int) {
+// diffHits says which changed line (an index into lineRefs, or -1) is on
+// each row of a diff, on the left and on the right.
+type diffHits struct {
+	rows  map[int][2]int
+	split bool
+	left  int
+}
+
+func (m Model) fileLines(w int) (out []string, hunkRows, rows []int, hits diffHits) {
+	hits.rows = map[int][2]int{}
 	f := m.selectedFile()
 	if f == nil {
-		return wrap("The work tree, the index and HEAD all match: git commit would have nothing to record.", w, style.S.Muted), nil, nil
+		return wrap("The work tree, the index and HEAD all match: git commit would have nothing to record.", w, style.S.Muted), nil, nil, hits
 	}
 	d := m.diffs[f.Path]
 	if f.Conflicted() {
-		return m.conflictLines(*f, d, w)
+		out, _, rows := m.conflictLines(*f, d, w)
+		return out, nil, rows, hits
 	}
 	out = append(out, heading("Three versions of this file"))
 	const kw = 11
@@ -140,9 +150,9 @@ func (m Model) fileLines(w int) (out []string, hunkRows, rows []int) {
 
 	switch {
 	case d == nil || d.loading:
-		return append(out, "", style.S.Muted.Render("reading git diff …")), nil, nil
+		return append(out, "", style.S.Muted.Render("reading git diff …")), nil, nil, hits
 	case d.err != nil:
-		return append(out, "", style.FG(colDel()).Render(format.Truncate(d.err.Error(), w))), nil, nil
+		return append(out, "", style.FG(colDel()).Render(format.Truncate(d.err.Error(), w))), nil, nil, hits
 	}
 	focus := m.panes[tabChanges].focus
 	refs, _ := m.hunks()
@@ -161,6 +171,7 @@ func (m Model) fileLines(w int) (out []string, hunkRows, rows []int) {
 		at[r] = i
 	}
 	k := 0
+	nw := numWidth(d.staged.Hunks, d.unstaged.Hunks)
 	section := func(title string, fd git.FileDiff, staged bool) {
 		if len(fd.Hunks) == 0 && !fd.Binary && len(fd.Header) == 0 {
 			return
@@ -182,30 +193,37 @@ func (m Model) fileLines(w int) (out []string, hunkRows, rows []int) {
 				out = append(out, style.S.Muted.Render(fmt.Sprintf("… %s more", plural(len(fd.Hunks)-i, "hunk", "hunks"))))
 				break
 			}
-			hdr := format.Truncate(repo.Clean(h.Header), w)
 			isRef := k < len(refs) && refs[k] == (hunkRef{staged, i})
 			sel := focus && !m.lineMode && isRef && k == m.hunk
 			if isRef {
 				hunkRows[k] = len(out)
 				k++
 			}
-			if sel {
-				out = append(out, style.Selected().Render(layout.Fit(hdr, w)))
-			} else {
-				out = append(out, style.FG(style.C.Accent).Render(hdr))
+			out = append(out, "", hunkHeader(h, w, sel))
+			chosen := map[int]bool{}
+			for j := range h.Lines {
+				chosen[j] = selected[lineRef{staged, i, j}]
 			}
+			lay := layoutHunk(prepHunk(f.Path, h), w, nw, chosen)
 			start := len(out)
-			out = append(out, diffLines(h, w)...)
-			for j, l := range h.Lines {
-				r := lineRef{staged, i, j}
-				if n, ok := at[r]; ok && start+j < len(out) {
-					rows[n] = start + j
+			for j, row := range lay.at {
+				hit := [2]int{-1, -1}
+				for side, idx := range row {
+					if n, ok := at[lineRef{staged, i, idx}]; ok && idx >= 0 {
+						hit[side] = n
+					}
 				}
-				if selected[r] && start+j < len(out) {
-					plain := format.Truncate(repo.Clean(strings.ReplaceAll(l, "\t", "    ")), w)
-					out[start+j] = style.Selected().Render(layout.Fit(plain, w))
+				hits.rows[start+j] = hit
+			}
+			hits.split, hits.left = lay.split, lay.left
+			for j := range h.Lines {
+				if n, ok := at[lineRef{staged, i, j}]; ok {
+					if r, ok := lay.first[j]; ok {
+						rows[n] = start + r
+					}
 				}
 			}
+			out = append(out, lay.rows...)
 		}
 	}
 	section("Staged · HEAD → index", d.staged, true)
@@ -214,7 +232,7 @@ func (m Model) fileLines(w int) (out []string, hunkRows, rows []int) {
 		unstagedTitle = "Untracked · the whole file"
 	}
 	section(unstagedTitle, d.unstaged, false)
-	return out, hunkRows, rows
+	return out, hunkRows, rows, hits
 }
 
 // conflictLines shows a conflicted file's conflicts, each side in its
@@ -281,8 +299,7 @@ func (m Model) stagingKey(k string) (tea.Model, tea.Cmd) {
 		return m.conflictKey(k, *f)
 	}
 	p := &m.panes[tabChanges]
-	bw, _ := m.bodySize()
-	_, hunkRows, rows := m.fileLines(widget.CardInner(detailWidth(bw)))
+	_, hunkRows, rows, _ := m.fileLines(widget.CardInner(m.detailW()))
 	scrollTo := func(row int) {
 		rowsN := m.detailRows()
 		if row < p.scroll+2 || row >= p.scroll+rowsN-2 {
@@ -458,8 +475,7 @@ func (m Model) conflictKey(k string, f git.FileStatus) (tea.Model, tea.Cmd) {
 	if d == nil || d.loading {
 		return m, nil
 	}
-	bw, _ := m.bodySize()
-	_, _, rows := m.fileLines(widget.CardInner(detailWidth(bw)))
+	_, _, rows, _ := m.fileLines(widget.CardInner(m.detailW()))
 	n := len(d.conflicts)
 	switch k {
 	case "left", "right", "[", "]", "up", "down", "k", "j":

@@ -253,13 +253,13 @@ func TestCommitFilesAndDiff(t *testing.T) {
 		t.Fatalf("enter did not open the files: %+v", f)
 	}
 	frame := m.View()
-	for _, want := range []string{"Files", "a.txt", "b.txt", "+two"} {
+	for _, want := range []string{"Files", "a.txt", "b.txt", "two"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("files view lacks %q:\n%s", want, frame)
 		}
 	}
 	m = press(m, "down")
-	if !strings.Contains(m.View(), "+bee") {
+	if !strings.Contains(m.View(), "bee") {
 		t.Errorf("no diff of b.txt:\n%s", m.View())
 	}
 	m = press(m, "enter")
@@ -276,7 +276,7 @@ func TestCommitFilesAndDiff(t *testing.T) {
 	}
 	// The root commit's files, against nothing.
 	m = press(m, "down", "enter")
-	if !strings.Contains(m.View(), "+one") {
+	if !strings.Contains(m.View(), "one") {
 		t.Errorf("no diff in the root commit:\n%s", m.View())
 	}
 }
