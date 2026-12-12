@@ -182,3 +182,21 @@ func TestFilterChanges(t *testing.T) {
 		t.Fatal("a did not show every file")
 	}
 }
+
+func TestSortBranches(t *testing.T) {
+	var m tea.Model = demoModel(120, 40)
+	m = press(m, "3", "s", "d")
+	refs := m.(Model).branchRefs()
+	if refs[0].Short != "main" {
+		t.Fatalf("current branch not first: %s", refs[0].Short)
+	}
+	for i := 2; i < len(refs); i++ {
+		if refs[i].Time.After(refs[i-1].Time) {
+			t.Fatalf("not newest first: %s before %s", refs[i-1].Short, refs[i].Short)
+		}
+	}
+	m = press(m, "s", "n")
+	if m.(Model).recentFirst {
+		t.Fatal("still by date")
+	}
+}

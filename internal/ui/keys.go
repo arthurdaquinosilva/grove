@@ -91,6 +91,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "T  P", Desc: "new tag; push the tag (Tags)"},
 		{Keys: "g", Desc: "reset to it…"},
 		{Keys: "o  y", Desc: "pull request; copy the name"},
+		{Keys: "w  s", Desc: "a worktree for the branch; sort…"},
 		{Keys: "n d e f", Desc: "Remotes: add, remove, edit, fetch"},
 		{Keys: "space n d", Desc: "Worktrees: open in grove, add, remove"},
 		{Keys: "space u U", Desc: "Submodules: open, update one, update all"},

@@ -209,28 +209,33 @@ func (m Model) worktreesKey(k string) (Model, tea.Cmd) {
 // there: on the branch if it exists, otherwise on a new one from HEAD.
 func (m Model) newWorktree() (Model, tea.Cmd) {
 	return m.ask("Worktree branch (existing, or new from HEAD)", "", func(m Model, branch string) (Model, tea.Cmd) {
-		branch = strings.TrimSpace(branch)
-		if branch == "" || strings.HasPrefix(branch, "-") {
+		return m.worktreeFor(branch)
+	})
+}
+
+// worktreeFor asks for a directory and adds a worktree there for branch.
+func (m Model) worktreeFor(branch string) (Model, tea.Cmd) {
+	branch = strings.TrimSpace(branch)
+	if branch == "" || strings.HasPrefix(branch, "-") {
+		return m, nil
+	}
+	def := filepath.Join(filepath.Dir(m.info.Root), filepath.Base(m.info.Root)+"-"+strings.ReplaceAll(branch, "/", "-"))
+	return m.ask("Worktree directory for "+repo.Clean(branch), def, func(m Model, dir string) (Model, tea.Cmd) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
 			return m, nil
 		}
-		def := filepath.Join(filepath.Dir(m.info.Root), filepath.Base(m.info.Root)+"-"+strings.ReplaceAll(branch, "/", "-"))
-		return m.ask("Worktree directory", def, func(m Model, dir string) (Model, tea.Cmd) {
-			dir = strings.TrimSpace(dir)
-			if dir == "" {
-				return m, nil
+		exists := false
+		for _, r := range m.refs {
+			if r.Kind == git.Branch && r.Short == branch {
+				exists = true
 			}
-			exists := false
-			for _, r := range m.refs {
-				if r.Kind == git.Branch && r.Short == branch {
-					exists = true
-				}
-			}
-			c := gitCmd("worktree", "add", "--", dir, branch)
-			if !exists {
-				c = gitCmd("worktree", "add", "-b", branch, "--", dir)
-			}
-			return m.run("added a worktree for "+repo.Clean(branch)+" in "+repo.Clean(dir), c)
-		})
+		}
+		c := gitCmd("worktree", "add", "--", dir, branch)
+		if !exists {
+			c = gitCmd("worktree", "add", "-b", branch, "--", dir)
+		}
+		return m.run("added a worktree for "+repo.Clean(branch)+" in "+repo.Clean(dir), c)
 	})
 }
 

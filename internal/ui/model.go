@@ -148,6 +148,7 @@ type Model struct {
 	patch        *customPatch           // lines picked from a commit (space in its diff), for ctrl+p
 	diffOpt      repo.DiffOptions       // whitespace and context (ctrl+w, { })
 	fileFilter   fileFilter             // which changed files the Changes list shows (ctrl+b)
+	recentFirst  bool                   // branches and tags sorted by date, not name (s)
 	running      string                 // the command running now
 	log          []logEntry
 	showLog      bool
