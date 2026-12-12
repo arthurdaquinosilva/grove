@@ -146,8 +146,35 @@ func (m Model) commitsKey(k string) (Model, tea.Cmd) {
 		return m.rewrite(fmt.Sprintf("Squash every fixup! commit above %s into its commit?", short), "autosquashed",
 			func(c context.Context) ([]repo.Command, error) { return one(ops.Autosquash(c, src, head, id)) })
 	case "a":
-		return m.rewrite(fmt.Sprintf("Make you the author of %q?", subj), "reset the author of "+short,
-			func(c context.Context) ([]repo.Command, error) { return one(ops.ResetAuthor(c, src, head, id)) })
+		return m.openMenu("Author of "+short,
+			menuItem{widget.MenuItem{Key: "r", Label: "Make you the author", Desc: "git commit --amend --reset-author: your name, email and now"},
+				func(m Model) (Model, tea.Cmd) {
+					return m.rewrite("", "reset the author of "+short,
+						func(c context.Context) ([]repo.Command, error) { return one(ops.ResetAuthor(c, src, head, id)) })
+				}},
+			menuItem{widget.MenuItem{Key: "s", Label: "Set the author…", Desc: "git commit --amend --author=\"Name <email>\""},
+				func(m Model) (Model, tea.Cmd) {
+					return m.ask("Author (Name <email>)", c.Author+" <"+c.Email+">", func(m Model, author string) (Model, tea.Cmd) {
+						return m.rewrite("", "set the author of "+short,
+							func(cx context.Context) ([]repo.Command, error) { return one(ops.SetAuthor(cx, src, head, id, author)) })
+					})
+				}},
+			menuItem{widget.MenuItem{Key: "c", Label: "Add a co-author…", Desc: "a Co-authored-by trailer in the message, as GitHub reads it"},
+				func(m Model) (Model, tea.Cmd) {
+					return m.ask("Co-author (Name <email>)", "", func(m Model, who string) (Model, tea.Cmd) {
+						who = strings.TrimSpace(who)
+						if !strings.Contains(who, "<") || strings.ContainsAny(who, "\n\r") {
+							m.setNote(`a co-author is "Name <email>"`, true)
+							return m, nil
+						}
+						return m, m.loadMessage(id, func(m Model, msg string) (Model, tea.Cmd) {
+							msg = ops.AddTrailer(msg, "Co-authored-by", who)
+							return m.rewrite("", "added a co-author to "+short,
+								func(cx context.Context) ([]repo.Command, error) { return one(ops.Reword(cx, src, head, id, msg)) })
+						})
+					})
+				}},
+		)
 	case "t":
 		if len(c.Parents) > 1 {
 			var items []menuItem

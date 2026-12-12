@@ -69,7 +69,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "ctrl+j ctrl+k", Desc: "move down, up"},
 		{Keys: "A", Desc: "amend the staged changes into it"},
 		{Keys: "F  S", Desc: "create a fixup! commit; autosquash"},
-		{Keys: "a", Desc: "reset its author to you"},
+		{Keys: "a", Desc: "author: reset, set, add a co-author…"},
 		{Keys: "t", Desc: "revert"},
 		{Keys: "C  V", Desc: "copy for cherry-pick; paste"},
 		{Keys: "g", Desc: "reset to it (soft, mixed, hard)…"},

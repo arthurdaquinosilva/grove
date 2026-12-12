@@ -220,3 +220,28 @@ func TestRecentRepositories(t *testing.T) {
 		t.Fatal("did not open the repository")
 	}
 }
+
+func TestCoAuthorAndSetAuthor(t *testing.T) {
+	s := newSandbox(t)
+	s.commit("a", "a\n", "first")
+	s.commit("b", "b\n", "second")
+	m := s.model()
+	m = press(m, "1", "down", "a", "c")
+	m = typeText(m, "Ana Lima <ana@x.io>")
+	m = press(m, "enter")
+	noFailure(t, m)
+	if got := s.git("log", "-1", "--skip=1", "--format=%B"); got != "first\n\nCo-authored-by: Ana Lima <ana@x.io>" {
+		t.Fatalf("message: %q", got)
+	}
+	m = press(m, "1", "<", "a", "s")
+	mm := m.(Model)
+	p := *mm.prompt
+	p.in.SetValue("")
+	mm.prompt = &p
+	m = typeText(mm, "Ben <ben@x.io>")
+	m = press(m, "enter")
+	noFailure(t, m)
+	if got := s.git("log", "--format=%an"); got != "Ben\nt" {
+		t.Fatalf("authors: %q", got)
+	}
+}

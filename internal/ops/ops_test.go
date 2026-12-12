@@ -474,3 +474,43 @@ func TestSelectRandomChoices(t *testing.T) {
 		}
 	}
 }
+
+func TestSetAuthor(t *testing.T) {
+	ctx := context.Background()
+	s, ids := newSandbox(t)
+	tree := s.git("rev-parse", "HEAD^{tree}")
+	for _, which := range []string{"b", "HEAD"} {
+		target := ids[which]
+		if which == "HEAD" {
+			target = s.head() // after the first rewrite
+		}
+		c, err := SetAuthor(ctx, s.g, s.head(), target, "Zoë O'Brien <zoe@x.io>")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.exec(c)
+	}
+	if got := s.git("log", "--format=%an <%ae>|%s"); got != "Zoë O'Brien <zoe@x.io>|d\na <a@a>|c\nZoë O'Brien <zoe@x.io>|b\na <a@a>|a" {
+		t.Errorf("authors:\n%s", got)
+	}
+	if s.git("rev-parse", "HEAD^{tree}") != tree {
+		t.Error("the tree changed")
+	}
+	if _, err := SetAuthor(ctx, s.g, s.head(), ids["a"], "no email"); err == nil {
+		t.Error("an author without an email")
+	}
+}
+
+func TestAddTrailer(t *testing.T) {
+	for _, c := range [][2]string{
+		{"Subject", "Subject\n\nCo-authored-by: A <a@a>\n"},
+		{"Subject\n\nBody text.\n", "Subject\n\nBody text.\n\nCo-authored-by: A <a@a>\n"},
+		{"Subject\n\nSigned-off-by: B <b@b>", "Subject\n\nSigned-off-by: B <b@b>\nCo-authored-by: A <a@a>\n"},
+		{"Subject\n\nCo-authored-by: A <a@a>\n", "Subject\n\nCo-authored-by: A <a@a>\n"},
+		{"Subject\n\nNot a trailer: but prose follows here\nmore prose", "Subject\n\nNot a trailer: but prose follows here\nmore prose\n\nCo-authored-by: A <a@a>\n"},
+	} {
+		if got := AddTrailer(c[0], "Co-authored-by", "A <a@a>"); got != c[1] {
+			t.Errorf("%q:\ngot  %q\nwant %q", c[0], got, c[1])
+		}
+	}
+}
