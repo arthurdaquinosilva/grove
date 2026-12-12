@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
 The first version.
 
 ### Added
@@ -39,10 +41,6 @@ The first version.
   `make dist`.
 - git 2.23 and newer, tested against 2.39 and 2.24; older gits are refused with a message saying why.
 
-### Fixed
-- `sudo make install` no longer builds as root, where `go` may not be on the PATH and the private tuikit cannot be
-  fetched with your credentials: `make` builds, as you, and `sudo make install` only copies.
-
 ### Security
 - Text from repositories (paths, messages, names, diffs) is stripped of terminal escape sequences, C1 controls,
   invalid UTF-8, bidirectional overrides and zero-width characters before it is drawn, and quoted in the debug log.
@@ -51,3 +49,6 @@ The first version.
 - Commands that change the repository run without a terminal, so a credential prompt cannot hang grove; grove's
   rebase to-do lists name commits by full id and keep each subject to one line, so a commit message cannot add
   steps to a rebase.
+
+[Unreleased]: https://github.com/arthurdaquinosilva/grove/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/arthurdaquinosilva/grove/releases/tag/v0.1.0
