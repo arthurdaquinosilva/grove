@@ -125,6 +125,14 @@ var topics = []learn.Topic{
 			"Removing the patch from its commit (ctrl+p, d) is a rebase that stops at the commit, applies the patch in reverse to it and the index, amends, and replays the rest; moving it to a new commit applies it forward again and commits it after. The patch file is kept in .git/grove/ so a rebase that stops on a conflict can still finish it.",
 		},
 	},
+	{
+		Title:  "Rebasing only some commits: --onto, and many edits at once",
+		Source: "git rebase --onto <new base> <old base> · git rebase -i · .git/rebase-merge/git-rebase-todo",
+		Body: []string{
+			"git rebase X replays the commits HEAD has and X lacks. git rebase --onto X B replays only the ones above B, the commits B does not reach, and leaves B and everything below it behind. That is how a branch started on top of another one moves without taking the other's commits along: mark the last commit it should not take (B in the Graph), then r on the branch to move to.",
+			"Planning several edits at once (i) is a single git rebase -i: grove writes the to-do list from your plan, one line per commit, oldest first, and git works through it. A reword is a pick followed by exec git commit --amend --file=…, the message waiting in .git/grove/, so each reworded commit gets its own message and no editor opens.",
+		},
+	},
 }
 
 func learnText(w int) string {

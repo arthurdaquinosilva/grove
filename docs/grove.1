@@ -49,6 +49,20 @@ The file is created readable only by you.
 .TP
 .B \-\-version
 Print the version and exit.
+.TP
+.BI \-\-config " file"
+Read settings from
+.I file
+instead of
+.IR ~/.config/grove/config.toml ;
+see
+.BR FILES .
+.TP
+.B \-\-init-config
+Write a commented config file to start from, to the
+.B \-\-config
+file, and exit.
+It refuses to overwrite one.
 .SH COMMANDS
 .TP
 .BI "grove doctor " \fR[\fIpath\fR]
@@ -90,8 +104,9 @@ An undo that would leave commits unreachable is previewed first.
 .B m
 Continue, abort or skip a rebase, merge, cherry\-pick or revert in progress.
 .TP
-.B @ : R
-The command log, a shell command, refresh.
+.B @ : ! R
+The command log, a shell command, your own commands (from the config file),
+refresh.
 .TP
 .B / n N
 Search the list or detail where the keys are; next and previous match;
@@ -109,6 +124,9 @@ This works outside a repository too.
 .TP
 .B ? , q ctrl+c
 Help, and quit.
+The help lists the keys that work everywhere and the current view's;
+.B a
+there lists every view's, and the arrow keys scroll it.
 .SS Graph
 .TP
 .B space r R s f d e
@@ -130,6 +148,27 @@ Filter the graph to the commits touching a path, or by an author; mark the
 commit to compare with, so that
 .B enter
 on another lists what differs between them.
+.TP
+.B B
+Mark the commit as the base of the next rebase:
+.B r
+on a branch in Branches then replays only the commits above it, as
+.BR "git rebase \-\-onto" ,
+previewed first.
+.TP
+.B i
+Plan an interactive rebase of HEAD's commits down to this one: pick, squash,
+fixup, drop, edit or reword each
+.RB ( "p s f d e r" ),
+reorder them
+.RB ( "ctrl+j ctrl+k" ),
+and run them all as one rebase with
+.BR enter ;
+.B esc
+cancels.
+.TP
+.B `
+In a commit's files: the files as a tree of directories, or a list.
 .TP
 .B space a ctrl+p
 In a commit's files,
@@ -232,6 +271,26 @@ Cherry\-pick previews ask
 .B git merge\-tree
 whether a pick would conflict, which writes objects into the object store
 that no ref keeps; git's usual garbage collection removes them.
+.SH FILES
+.TP
+.I ~/.config/grove/config.toml
+Settings, all optional: theme, the view to open on, diff options
+(ignore_whitespace, context), tree, refresh, and your own commands for the
+.B !
+menu, one a line:
+.B command.t = \(dqmake test\(dq
+where
+.BR {commit} ,
+.BR {short} ,
+.BR {branch} ,
+.B {file}
+and
+.B {root}
+in a command are replaced by the selection, shell\-quoted.
+.B $XDG_CONFIG_HOME
+moves it;
+.B grove \-\-init-config
+writes a commented one.
 .SH ENVIRONMENT
 .TP
 .B NO_COLOR

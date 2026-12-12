@@ -47,7 +47,10 @@ grove uses lazygit's keys (`?` lists them all) and explains each thing it shows.
   `V`), reset to it (`g`), branch or tag it (`n`, `T`), bisect (`b`), change its author or add a co-author (`a`).
   `ctrl+s` filters the graph by path or author; `W` marks a commit to compare others with. In a commit's files,
   `space` picks files, lines or hunks for a custom patch, and `ctrl+p` takes it out of the commit, moves it into
-  a commit of its own or to the index, or applies it to the work tree.
+  a commit of its own or to the index, or applies it to the work tree; `` ` `` shows them as a tree. `i` plans
+  an interactive rebase down to a commit: set each step (pick, squash, fixup, drop, edit, reword), reorder them,
+  and run them all at once. `B` marks a commit as a rebase's base, so that rebasing onto a branch (`r` in
+  Branches) takes only the commits above it (`git rebase --onto`).
 - **Changes** (2): every path whose HEAD, index and work tree versions differ, with all three blob ids side by
   side and the staged and unstaged diffs, drawn as git-split-diffs draws them: old and new side by side with line
   numbers, syntax highlighting, and the words that changed picked out (one column when the terminal is narrow). `space` stages or unstages a file, `a` everything; in the detail
@@ -63,11 +66,30 @@ grove uses lazygit's keys (`?` lists them all) and explains each thing it shows.
   reflog keeps them, and `b` puts a branch on one to keep it for good.
 - **Stash** (5): apply, pop, drop, rename, or turn a stash into a branch.
 - **Learn** (6): objects, refs, the index, packfiles, merge-base, the reflog, the stash, how history is rewritten,
-  and why `git status` is slow on huge repositories.
+  `--onto`, worktrees, submodules, custom patches, and why `git status` is slow on huge repositories.
 
 Everywhere: push (`P`), pull (`p`), fetch (`f`), undo and redo through the reflog (`z`, `Z`), continue or abort a
-rebase or merge (`m`), the command log (`@`), a shell command (`:`), search (`/`, then `n` `N`), diffs without
-whitespace changes or with more context (`ctrl+w`, `{` `}`), and a recent repository (`ctrl+r`).
+rebase or merge (`m`), the command log (`@`), a shell command (`:`), your own commands (`!`), search (`/`, then
+`n` `N`), diffs without whitespace changes or with more context (`ctrl+w`, `{` `}`), and a recent repository
+(`ctrl+r`). `?` shows the current view's keys; `a` there shows them all.
+
+## Configuration
+
+Everything is optional. `grove --init-config` writes a commented `~/.config/grove/config.toml` to start from:
+
+```toml
+theme = "dark"              # dark, light, colorblind, mono
+tab = "graph"               # the view grove opens on
+ignore_whitespace = false   # diffs: ctrl+w
+context = 3                 # diffs: { }
+tree = false                # changed files as a tree: `
+refresh = "2s"              # how often to look for changes made outside grove, or "off"
+
+# Your own commands, in the menu ! opens, each on its key. {commit} {short} {branch} {file} {root}
+# are replaced by the selection, shell-quoted; they run in your terminal.
+command.t = "make test"
+command.l = "git log --stat -1 {commit}"
+```
 
 ## What will this do?
 

@@ -145,3 +145,38 @@ func TestManPageHasEveryFlag(t *testing.T) {
 		t.Error("docs/grove.1 does not describe grove doctor")
 	}
 }
+
+// --init-config writes a commented config once; a bad config stops grove
+// with the line that is wrong.
+func TestConfigFlags(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "grove", "config.toml")
+	var out, errs bytes.Buffer
+	if got := run([]string{"--config", path, "--init-config"}, &out, &errs); got != 0 || !strings.Contains(out.String(), path) {
+		t.Fatalf("exit %d: %s %s", got, out.String(), errs.String())
+	}
+	if got := run([]string{"--config", path, "--init-config"}, &out, &errs); got == 0 {
+		t.Error("--init-config overwrote the file")
+	}
+	if err := os.WriteFile(path, []byte("theme = \"dark\"\ncontext = 99\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	errs.Reset()
+	if got := run([]string{"--config", path, "--version"}, &out, &errs); got != 0 {
+		t.Errorf("--version read the config: exit %d", got)
+	}
+	if got := run([]string{"--config", path, "--demo"}, &out, &errs); got != 2 || !strings.Contains(errs.String(), "line 2") {
+		t.Errorf("a bad config: exit %d, %q", got, errs.String())
+	}
+}
+
+// TestMain keeps the tests away from the user's own config file.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "grove-config")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("XDG_CONFIG_HOME", dir)
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}

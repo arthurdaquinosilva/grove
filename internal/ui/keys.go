@@ -33,6 +33,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "@", Desc: "command log: everything grove ran"},
 		{Keys: "ctrl+r", Desc: "switch to a recent repository"},
 		{Keys: ":", Desc: "run a shell command"},
+		{Keys: "!", Desc: "your commands, from the config file"},
 		{Keys: "ctrl+z", Desc: "suspend grove"},
 		{Keys: "?", Desc: "toggle this help"},
 		{Keys: "q ctrl+c", Desc: "quit"},
@@ -467,6 +468,9 @@ func (m Model) universalKey(k string) (Model, tea.Cmd, bool) {
 		return m, nil, true
 	case ":":
 		m, cmd = m.ask("Shell command", "", func(m Model, line string) (Model, tea.Cmd) { return m.shell(line) })
+		return m, cmd, true
+	case "!":
+		m, cmd = m.commandsMenu()
 		return m, cmd, true
 	case "P":
 		m, cmd = m.push()

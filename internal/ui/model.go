@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/arthurdaquinosilva/grove/internal/config"
 	"github.com/arthurdaquinosilva/grove/internal/git"
 	"github.com/arthurdaquinosilva/grove/internal/graph"
 	"github.com/arthurdaquinosilva/grove/internal/plan"
@@ -67,6 +68,12 @@ type Options struct {
 	// read, so holding a key does not start a git command per row; 80 ms
 	// when zero, none when negative (tests).
 	Settle time.Duration
+	// From the config file: the view to open on (0, the Graph, when
+	// unset), files as a tree, the diff options, and the ! menu.
+	Tab      int
+	Tree     bool
+	DiffOpt  repo.DiffOptions
+	Commands []config.Command
 }
 
 // logMax is how many commits the graph reads: plenty to browse, and quick
@@ -151,6 +158,7 @@ type Model struct {
 	compare      string                 // the commit marked with W, to diff others against
 	base         string                 // the commit marked with B: a rebase replays only the commits above it
 	irebase      *irebase               // the interactive rebase being planned (i)
+	commands     []config.Command       // the config file's own commands, in the ! menu
 	patch        *customPatch           // lines picked from a commit (space in its diff), for ctrl+p
 	diffOpt      repo.DiffOptions       // whitespace and context (ctrl+w, { })
 	fileFilter   fileFilter             // which changed files the Changes list shows (ctrl+b)
@@ -188,6 +196,10 @@ func New(opts Options) Model {
 	if m.settle == 0 {
 		m.settle = 80 * time.Millisecond
 	}
+	if opts.Tab > 0 && opts.Tab < int(numTabs) {
+		m.tab = tab(opts.Tab)
+	}
+	m.tree, m.diffOpt, m.commands = opts.Tree, opts.DiffOpt, opts.Commands
 	return m
 }
 

@@ -15,6 +15,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	cfg "github.com/arthurdaquinosilva/grove/internal/config"
 	"github.com/arthurdaquinosilva/grove/internal/git"
 	"github.com/arthurdaquinosilva/grove/internal/recent"
 	"github.com/arthurdaquinosilva/grove/internal/repo"
@@ -41,6 +42,8 @@ type config struct {
 	theme   string
 	version bool
 	doctor  bool
+	config  string // the config file
+	initCfg bool   // write a commented config file and exit
 }
 
 // errUsage is a mistake on the command line, already reported.
@@ -82,6 +85,8 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&c.debug, "debug", "", "log every git command grove runs, with its time, to `file`")
 	fs.StringVar(&c.theme, "theme", "", "colour `theme`: "+strings.Join(style.Names(), ", ")+" (default dark; mono under NO_COLOR)")
 	fs.BoolVar(&c.version, "version", false, "print the version and exit")
+	fs.StringVar(&c.config, "config", cfg.Path(), "read settings from `file`")
+	fs.BoolVar(&c.initCfg, "init-config", false, "write a commented config file to start from (to --config's file) and exit")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return c, err // asked for, not a mistake
@@ -116,6 +121,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case c.version:
 		fmt.Fprintln(stdout, "grove", version)
 		return 0
+	case c.initCfg:
+		if err := cfg.WriteTemplate(c.config); err != nil {
+			fmt.Fprintln(stderr, "grove:", err)
+			return 1
+		}
+		fmt.Fprintln(stdout, "wrote", c.config)
+		return 0
+	}
+	settings, err := cfg.Load(c.config)
+	if err != nil {
+		fmt.Fprintln(stderr, "grove:", err)
+		return 2
+	}
+	if c.theme == "" {
+		c.theme = settings.Theme
 	}
 	if err := style.Configure(c.theme); err != nil {
 		fmt.Fprintln(stderr, "grove:", err)
@@ -134,7 +154,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		trace = tracer(logger)
 	}
 
-	opts := ui.Options{Version: version}
+	opts := ui.Options{Version: version, Tree: settings.Tree != nil && *settings.Tree, Commands: settings.Commands, Interval: settings.Refresh}
+	if settings.NoRefresh {
+		opts.Interval = -1
+	}
+	for i, t := range cfg.Tabs {
+		if t == settings.Tab {
+			opts.Tab = i
+		}
+	}
+	opts.DiffOpt.IgnoreSpace = settings.IgnoreSpace != nil && *settings.IgnoreSpace
+	opts.DiffOpt.Context = settings.Context
 	if c.demo {
 		opts.Source = repo.NewDemo()
 	} else {
