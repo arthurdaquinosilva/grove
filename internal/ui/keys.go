@@ -229,6 +229,28 @@ func (m Model) listRows() int {
 	return widget.TableRows(bh, m.above())
 }
 
+// scrollList keeps the selection of tab's list in view. The Graph list
+// has more lines than commits (the lines joining lanes): its offset
+// counts lines, its selection commits.
+func (m Model) scrollList(t tab, cur *widget.Cursor) {
+	if t != tabGraph {
+		cur.Scroll(m.listLen(), m.listRows())
+		return
+	}
+	cur.Pos = max(0, min(len(m.commits)-1, cur.Pos))
+	cur.Offset = m.graphCursor(*cur).Offset
+}
+
+// moveList moves the selection of tab's list by d.
+func (m Model) moveList(t tab, cur *widget.Cursor, d int) {
+	n := m.listLen()
+	if t == tabGraph {
+		n = len(m.commits)
+	}
+	cur.Pos = max(0, min(n-1, cur.Pos+d))
+	m.scrollList(t, cur)
+}
+
 func (m Model) listLen() int {
 	switch m.tab {
 	case tabGraph:
@@ -483,7 +505,7 @@ func move(k string, rows, n int) (int, bool) {
 func (m Model) listKey(k string) (tea.Model, tea.Cmd) {
 	p := &m.panes[m.tab]
 	if d, ok := move(k, m.listRows(), m.listLen()); ok {
-		p.cur.Move(d, m.listLen(), m.listRows())
+		m.moveList(m.tab, &p.cur, d)
 		p.scroll, m.hunk, m.line, m.conflict = 0, 0, 0, 0
 		m.moves++
 		return m, m.settled()
@@ -688,8 +710,15 @@ func (m Model) click(x, y int) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	cur := p.cur
-	cur.Scroll(m.listLen(), m.listRows())
+	m.scrollList(m.tab, &cur)
 	i := cur.Offset + y - y0
+	if m.tab == tabGraph {
+		// A click on a line joining lanes selects nothing.
+		if i >= len(m.glines) || !m.glines[i].own {
+			return m, nil
+		}
+		i = m.glines[i].commit
+	}
 	if i >= m.listLen() {
 		return m, nil
 	}
@@ -701,7 +730,7 @@ func (m Model) click(x, y int) (tea.Model, tea.Cmd) {
 	}
 	p.focus, p.anchor = false, -1
 	p.cur.Pos = i
-	p.cur.Scroll(m.listLen(), m.listRows())
+	m.scrollList(m.tab, &p.cur)
 	p.scroll, m.hunk, m.line, m.conflict = 0, 0, 0, 0
 	m.moves++
 	return m, m.settled()

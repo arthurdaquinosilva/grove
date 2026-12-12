@@ -231,7 +231,7 @@ func (m Model) searchJump(dir int) (Model, tea.Cmd) {
 	}
 	p := &m.panes[m.tab]
 	p.cur.Pos = row
-	p.cur.Scroll(m.listLen(), m.listRows())
+	m.scrollList(m.tab, &p.cur)
 	p.scroll, m.hunk, m.line, m.conflict = 0, 0, 0, 0
 	m.moves++
 	return m, m.settled()

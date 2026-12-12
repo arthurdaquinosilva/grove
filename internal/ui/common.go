@@ -191,17 +191,17 @@ func (m Model) labels(id string, plain bool) string {
 	return strings.Join(parts, " ")
 }
 
-// graphCells draws a row of the graph, at most w cells wide. The node is
+// graphCells draws a line of the graph, at most w cells wide. The node is
 // ◉ for the commit HEAD is on.
-func graphCells(r graph.Row, w int, head bool, plain bool, node func(graph.Cell) (string, lipgloss.Color)) string {
+func graphCells(cells []graph.Cell, w int, head bool, plain bool, node func(graph.Cell) (string, lipgloss.Color)) string {
 	var b strings.Builder
-	n := len(r.Cells)
+	n := len(cells)
 	cut := n > w
 	if cut {
 		n = max(0, w-1)
 	}
 	for k := 0; k < n; k++ {
-		c := r.Cells[k]
+		c := cells[k]
 		ch := string(c.Rune())
 		col := laneColor(c.Lane)
 		if c.Node {

@@ -57,7 +57,8 @@ func (m Model) viewPlan(w, h int) string {
 	return layout.Stack(layout.Row(before, after), text)
 }
 
-// planGraph draws a before or after graph, one commit a line.
+// planGraph draws a before or after graph: a line per commit, and the
+// lines joining lanes.
 func (m Model) planGraph(nodes []plan.Node, w int) []string {
 	gc := make([]graph.Commit, len(nodes))
 	for i, n := range nodes {
@@ -72,7 +73,10 @@ func (m Model) planGraph(nodes []plan.Node, w int) []string {
 	var out []string
 	for i, r := range rows {
 		n := nodes[i]
-		cells := graphCells(r, gw, n.Head, false, func(graph.Cell) (string, lipgloss.Color) {
+		if r.Above != nil {
+			out = append(out, graphCells(r.Above, gw, false, false, nil))
+		}
+		cells := graphCells(r.Cells, gw, n.Head, false, func(graph.Cell) (string, lipgloss.Color) {
 			switch {
 			case n.New:
 				return "+", colAdd()
@@ -106,6 +110,9 @@ func (m Model) planGraph(nodes []plan.Node, w int) []string {
 		}
 		line := layout.Fit(cells, gw) + " " + id + " " + lab + subj
 		out = append(out, line)
+		if r.Below != nil {
+			out = append(out, graphCells(r.Below, gw, false, false, nil))
+		}
 	}
 	return out
 }

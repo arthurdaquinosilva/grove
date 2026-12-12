@@ -152,7 +152,7 @@ func (m Model) applyBase(msg baseMsg) (Model, tea.Cmd) {
 	p := &m.panes[tabGraph]
 	p.focus, p.scroll = false, 0
 	p.cur.Pos = i
-	p.cur.Scroll(len(m.commits), m.listRows())
+	m.scrollList(tabGraph, &p.cur)
 	m.setNote(what+" build on "+git.Short(id)+": F makes a fixup! commit for it, A amends them into it", false)
 	m.moves++
 	return m, m.settled()

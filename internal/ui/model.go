@@ -105,6 +105,8 @@ type Model struct {
 
 	commits    []git.Commit
 	rows       []graph.Row
+	glines     []gline              // the Graph list's lines: commits and the lines joining lanes
+	lineOf     []int                // commit → its own line in glines
 	index      map[string]int       // commit id → position in commits
 	refsAt     map[string][]git.Ref // commit id → refs pointing at it
 	refs       []git.Ref            // in display order
@@ -332,6 +334,7 @@ func (m *Model) apply(r repoMsg) {
 		gc[i] = graph.Commit{ID: c.ID, Parents: c.Parents}
 	}
 	m.rows = graph.Layout(gc)
+	m.glines, m.lineOf = graphLines(m.rows)
 	m.refsAt = map[string][]git.Ref{}
 	for _, ref := range r.refs {
 		if ref.Kind != git.Other && !strings.HasSuffix(ref.Name, "/HEAD") {
