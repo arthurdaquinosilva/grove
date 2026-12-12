@@ -463,12 +463,25 @@ type hunkLayout struct {
 	at    [][2]int
 	split bool
 	left  int // the left side's width, gap excluded
+	mark  map[int]bool
+}
+
+// markCol is the patch column of a gutter: "" without marks.
+func markCol(mark map[int]bool, i int) string {
+	switch {
+	case mark == nil:
+		return ""
+	case mark[i]:
+		return "●"
+	}
+	return " "
 }
 
 // layoutHunk draws a hunk's lines w wide, the lines in sel selected.
-// numW is the width of the line numbers.
-func layoutHunk(lines []dline, w, numW int, sel map[int]bool) hunkLayout {
-	lay := hunkLayout{first: map[int]int{}}
+// numW is the width of the line numbers. When mark is not nil, the gutter
+// has a column more, with a ● for the lines in it (a custom patch's).
+func layoutHunk(lines []dline, w, numW int, sel, mark map[int]bool) hunkLayout {
+	lay := hunkLayout{first: map[int]int{}, mark: mark}
 	lay.split = w >= 2*splitMin+1
 	if lay.split {
 		lay.left = (w - 1) / 2
@@ -506,7 +519,7 @@ func layoutHunk(lines []dline, w, numW int, sel map[int]bool) hunkLayout {
 	}
 	for i := range lines {
 		l := &lines[i]
-		cell := drawCells(l, w, num(l.old, numW)+" "+num(l.new, numW), sel[l.idx])
+		cell := drawCells(l, w, markCol(mark, l.idx)+num(l.old, numW)+" "+num(l.new, numW), sel[l.idx])
 		lay.first[l.idx] = len(lay.rows)
 		for range cell {
 			lay.at = append(lay.at, [2]int{l.idx, -1})
@@ -521,10 +534,10 @@ func (lay *hunkLayout) pair(l, r *dline, sel map[int]bool, numW, right int) {
 	var left, rt []string
 	li, ri := -1, -1
 	if l != nil {
-		left, li = drawSide(l, lay.left, numW, false, sel[l.idx]), l.idx
+		left, li = drawSide(l, lay.left, numW, false, sel[l.idx], markCol(lay.mark, l.idx)), l.idx
 	}
 	if r != nil {
-		rt, ri = drawSide(r, right, numW, true, sel[r.idx]), r.idx
+		rt, ri = drawSide(r, right, numW, true, sel[r.idx], markCol(lay.mark, r.idx)), r.idx
 	}
 	n := max(len(left), len(rt))
 	start := len(lay.rows)
@@ -548,12 +561,12 @@ func (lay *hunkLayout) pair(l, r *dline, sel map[int]bool, numW, right int) {
 
 // drawSide draws line l as one side of a split diff, w wide: its number
 // on that side, then its text.
-func drawSide(l *dline, w, numW int, newSide, sel bool) []string {
+func drawSide(l *dline, w, numW int, newSide, sel bool, mark string) []string {
 	no := l.old
 	if newSide {
 		no = l.new
 	}
-	return drawCells(l, w, num(no, numW), sel)
+	return drawCells(l, w, mark+num(no, numW), sel)
 }
 
 func num(n, w int) string {
@@ -614,9 +627,15 @@ func draw(l *dline, w int, gutter string, sel bool) []string {
 	}
 	gw := runewidth.StringWidth(gutter) + 3 // " " + sign + " "
 	tw := w - gw
-	gut := style.S.Faint.Render(gutter) + cellStyle(signCol, bg, false, sel).Render(" "+sign+" ")
+	// A custom patch's mark leads the gutter, in the colour that marks
+	// what grove holds for you.
+	mark := ""
+	if rest, ok := strings.CutPrefix(gutter, "●"); ok {
+		mark, gutter = cellStyle(colMod(), bg, false, sel).Bold(true).Render("●"), rest
+	}
+	gut := mark + style.S.Faint.Render(gutter) + cellStyle(signCol, bg, false, sel).Render(" "+sign+" ")
 	if l.sign == '-' || l.sign == '+' {
-		gut = cellStyle(style.C.Muted, bg, false, sel).Render(gutter) + cellStyle(signCol, bg, false, sel).Bold(true).Render(" "+sign+" ")
+		gut = mark + cellStyle(style.C.Muted, bg, false, sel).Render(gutter) + cellStyle(signCol, bg, false, sel).Bold(true).Render(" "+sign+" ")
 	}
 	blank := cellStyle(style.C.Faint, bg, false, sel).Render(strings.Repeat(" ", max(0, gw)))
 	if tw < 1 {
@@ -672,8 +691,12 @@ func wrapCells(cs []dcell, w int) [][]dcell {
 			out = append(out, cs)
 			break
 		}
-		if end == 0 { // a 2-cell rune in a 1-cell row
-			end = 1
+		if end == 0 { // a 2-cell rune in a 1-cell row: it cannot fit
+			c := cs[0]
+			c.r, c.w = "…", 1
+			out = append(out, []dcell{c})
+			cs = cs[1:]
+			continue
 		}
 		brk := end
 		for k := end; k > end/2; k-- {
@@ -731,7 +754,33 @@ func renderDiff(path string, d git.FileDiff, w int) []string {
 	nw := numWidth(d.Hunks)
 	for _, h := range d.Hunks {
 		out = append(out, "", hunkHeader(h, w, false))
-		out = append(out, layoutHunk(prepHunk(path, h), w, nw, nil).rows...)
+		out = append(out, layoutHunk(prepHunk(path, h), w, nw, nil, nil).rows...)
 	}
 	return out
+}
+
+// renderPick draws a diff for picking lines into a patch: the line cur
+// (hunk, line) selected, the lines in marks marked. It returns the row
+// cur's line starts on, or -1.
+func renderPick(path string, d git.FileDiff, w int, cur [2]int, marks map[int]map[int]bool) ([]string, int) {
+	var out []string
+	nw := numWidth(d.Hunks)
+	at := -1
+	for i, h := range d.Hunks {
+		out = append(out, "", hunkHeader(h, w, false))
+		var sel map[int]bool
+		if cur[0] == i {
+			sel = map[int]bool{cur[1]: true}
+		}
+		mark := marks[i]
+		if mark == nil {
+			mark = map[int]bool{}
+		}
+		lay := layoutHunk(prepHunk(path, h), w, nw, sel, mark)
+		if r, ok := lay.first[cur[1]]; ok && cur[0] == i {
+			at = len(out) + r
+		}
+		out = append(out, lay.rows...)
+	}
+	return out, at
 }

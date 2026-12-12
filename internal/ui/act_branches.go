@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -20,15 +21,17 @@ const (
 	subRemote
 	subTags
 	subRemotes
+	subWorktrees
+	subSubmodules
 	numSub
 )
 
-var subNames = [numSub]string{"Local", "Remote", "Tags", "Remotes"}
+var subNames = [numSub]string{"Local", "Remote", "Tags", "Remotes", "Worktrees", "Submodules"}
 
 // branchRefs are the refs the current sub-tab lists.
 func (m Model) branchRefs() []git.Ref {
-	kind := map[int]git.RefKind{subLocal: git.Branch, subRemote: git.Remote, subTags: git.Tag}[m.branchTab]
-	if m.branchTab == subRemotes {
+	kind, ok := map[int]git.RefKind{subLocal: git.Branch, subRemote: git.Remote, subTags: git.Tag}[m.branchTab]
+	if !ok {
 		return nil
 	}
 	var out []git.Ref
@@ -37,12 +40,51 @@ func (m Model) branchRefs() []git.Ref {
 			out = append(out, r)
 		}
 	}
+	if m.recentFirst {
+		// Newest first; the current branch stays on top.
+		sort.SliceStable(out, func(i, j int) bool {
+			ci, cj := out[i].Kind == git.Branch && out[i].Short == m.info.Branch, out[j].Kind == git.Branch && out[j].Short == m.info.Branch
+			if ci != cj {
+				return ci
+			}
+			return out[i].Time.After(out[j].Time)
+		})
+	}
 	return out
 }
 
+// sortMenu orders branches and tags by name or by date (s).
+func (m Model) sortMenu() (Model, tea.Cmd) {
+	set := func(recentFirst bool) step {
+		return func(m Model) (Model, tea.Cmd) {
+			name := m.selectedRefName()
+			m.recentFirst = recentFirst
+			for i, r := range m.branchRefs() {
+				if r.Name == name {
+					m.panes[tabBranches].cur.Pos = i
+				}
+			}
+			return m, nil
+		}
+	}
+	byName := menuItem{widget.MenuItem{Key: "n", Label: "By name", Desc: "alphabetical, the current branch first"}, set(false)}
+	byDate := menuItem{widget.MenuItem{Key: "d", Label: "By date", Desc: "the newest commit (or tag) first"}, set(true)}
+	if m.recentFirst {
+		byDate.Disabled = "sorted by date now"
+	} else {
+		byName.Disabled = "sorted by name now"
+	}
+	return m.openMenu("Sort", byName, byDate)
+}
+
 func (m Model) branchLen() int {
-	if m.branchTab == subRemotes {
+	switch m.branchTab {
+	case subRemotes:
 		return len(m.remotes)
+	case subWorktrees:
+		return len(m.worktrees)
+	case subSubmodules:
+		return len(m.submodules)
 	}
 	return len(m.branchRefs())
 }
@@ -82,8 +124,13 @@ func (m Model) splitRemote(short string) (remote, branch string) {
 }
 
 func (m Model) branchesKey(k string) (Model, tea.Cmd) {
-	if m.branchTab == subRemotes {
+	switch m.branchTab {
+	case subRemotes:
 		return m.remotesKey(k)
+	case subWorktrees:
+		return m.worktreesKey(k)
+	case subSubmodules:
+		return m.submodulesKey(k)
 	}
 	if k == "c" && m.branchTab == subLocal {
 		return m.ask("Check out branch", "", func(m Model, name string) (Model, tea.Cmd) {
@@ -96,6 +143,9 @@ func (m Model) branchesKey(k string) (Model, tea.Cmd) {
 	if k == "-" {
 		return m.run("checked out the previous branch", gitCmd("checkout", "-"))
 	}
+	if k == "s" {
+		return m.sortMenu()
+	}
 	if k == "n" && m.branchTab == subTags {
 		return m.newTag(m.info.Head, "HEAD")
 	}
@@ -106,6 +156,16 @@ func (m Model) branchesKey(k string) (Model, tea.Cmd) {
 	name := repo.Clean(r.Short)
 	target := rev(r.Short, r.Commit)
 	switch k {
+	case "w":
+		if r.Kind != git.Branch {
+			m.setNote("a worktree is made for a local branch: check this one out as a local branch first", true)
+			return m, nil
+		}
+		if r.Short == m.info.Branch {
+			m.setNote(name+" is checked out here: git checks a branch out in one worktree at a time", true)
+			return m, nil
+		}
+		return m.worktreeFor(r.Short)
 	case "g":
 		return m.resetMenu(r.Short, r.Commit)
 	case "y":

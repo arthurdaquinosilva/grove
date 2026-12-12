@@ -3,6 +3,8 @@ package ui
 import (
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/arthurdaquinosilva/grove/internal/repo"
+
 	"github.com/arthurdaquinosilva/tuikit/chrome"
 	"github.com/arthurdaquinosilva/tuikit/widget"
 )
@@ -20,12 +22,16 @@ var helpGroups = []chrome.Group{
 		{Keys: "enter", Desc: "a commit's files, then a file's diff"},
 		{Keys: "→ l", Desc: "into the detail"},
 		{Keys: "esc ← h", Desc: "back"},
+		{Keys: "/  n N", Desc: "search; next, previous match"},
 		{Keys: "[ ]", Desc: "previous, next sub-tab (Branches)"},
 		{Keys: "P  p  f", Desc: "push, pull, fetch"},
 		{Keys: "z  Z", Desc: "undo, redo (through the reflog)"},
 		{Keys: "m", Desc: "continue, abort or skip a rebase or merge"},
 		{Keys: "R", Desc: "refresh"},
+		{Keys: "ctrl+w", Desc: "diffs: ignore whitespace, or not"},
+		{Keys: "{ }", Desc: "diffs: less, more context"},
 		{Keys: "@", Desc: "command log: everything grove ran"},
+		{Keys: "ctrl+r", Desc: "switch to a recent repository"},
 		{Keys: ":", Desc: "run a shell command"},
 		{Keys: "ctrl+z", Desc: "suspend grove"},
 		{Keys: "?", Desc: "toggle this help"},
@@ -45,6 +51,9 @@ var helpGroups = []chrome.Group{
 		{Keys: "e  o", Desc: "edit, open the file"},
 		{Keys: "y", Desc: "copy the path"},
 		{Keys: "M", Desc: "merge conflict options…"},
+		{Keys: "ctrl+b", Desc: "show only staged, unstaged… files"},
+		{Keys: "`", Desc: "the files as a tree, or a list"},
+		{Keys: "ctrl+f", Desc: "find the commit to fix up"},
 	}},
 	{Title: "Changes detail", Items: []chrome.Binding{
 		{Keys: "↑↓", Desc: "select a line (or a hunk)"},
@@ -62,13 +71,17 @@ var helpGroups = []chrome.Group{
 		{Keys: "ctrl+j ctrl+k", Desc: "move down, up"},
 		{Keys: "A", Desc: "amend the staged changes into it"},
 		{Keys: "F  S", Desc: "create a fixup! commit; autosquash"},
-		{Keys: "a", Desc: "reset its author to you"},
+		{Keys: "a", Desc: "author: reset, set, add a co-author…"},
 		{Keys: "t", Desc: "revert"},
 		{Keys: "C  V", Desc: "copy for cherry-pick; paste"},
 		{Keys: "g", Desc: "reset to it (soft, mixed, hard)…"},
 		{Keys: "n  T", Desc: "new branch, tag at it"},
 		{Keys: "b", Desc: "bisect…"},
 		{Keys: "y  o", Desc: "copy…; open in the browser"},
+		{Keys: "ctrl+s", Desc: "filter by path or author…"},
+		{Keys: "space a", Desc: "in its files: pick for a patch"},
+		{Keys: "ctrl+p", Desc: "the patch picked: remove, move, apply…"},
+		{Keys: "W", Desc: "compare others with it"},
 	}},
 	{Title: "Branches", Items: []chrome.Binding{
 		{Keys: "space", Desc: "check out"},
@@ -80,7 +93,11 @@ var helpGroups = []chrome.Group{
 		{Keys: "T  P", Desc: "new tag; push the tag (Tags)"},
 		{Keys: "g", Desc: "reset to it…"},
 		{Keys: "o  y", Desc: "pull request; copy the name"},
+		{Keys: "w  s", Desc: "a worktree for the branch; sort…"},
 		{Keys: "n d e f", Desc: "Remotes: add, remove, edit, fetch"},
+		{Keys: "space n d", Desc: "Worktrees: open in grove, add, remove"},
+		{Keys: "space u U", Desc: "Submodules: open, update one, update all"},
+		{Keys: "n e d", Desc: "Submodules: add, change URL, remove"},
 	}},
 	{Title: "Reflog and Stash", Items: []chrome.Binding{
 		{Keys: "space", Desc: "Reflog: check out; Stash: apply"},
@@ -92,12 +109,44 @@ var helpGroups = []chrome.Group{
 	}},
 }
 
+// helpFor is the help for the current view, as lazygit's ?: the keys
+// that work everywhere, then the view's own.
+func (m Model) helpFor() []chrome.Group {
+	want := map[tab][]string{
+		tabGraph:    {"Graph (commits)"},
+		tabChanges:  {"Changes", "Changes detail"},
+		tabBranches: {"Branches"},
+		tabReflog:   {"Reflog and Stash"},
+		tabStash:    {"Reflog and Stash"},
+	}[m.tab]
+	if want == nil {
+		return helpGroups
+	}
+	out := []chrome.Group{helpGroups[0]}
+	for _, g := range helpGroups[1:] {
+		for _, t := range want {
+			if g.Title == t {
+				out = append(out, g)
+			}
+		}
+	}
+	return out
+}
+
 var helpNote = []string{
 	"Anything that rewrites history or discards work shows what it will do, or asks, first. Every",
 	"command grove runs is in the command log (@), and z undoes it through the reflog.",
 }
 
 func (m Model) hints() []string {
+	hs := m.baseHints()
+	if m.searching() != nil && m.plan == nil && m.menu == nil && m.failure == nil && !m.showLog && m.commit == nil {
+		hs = append([]string{chrome.Hint("n N", "next match"), chrome.Hint("esc", "end search")}, hs...)
+	}
+	return hs
+}
+
+func (m Model) baseHints() []string {
 	h := func(k, d string) string { return chrome.Hint(k, d) }
 	end := []string{h("?", "all keys"), h("q", "quit")}
 	if m.plan != nil {
@@ -148,6 +197,10 @@ func (m Model) hints() []string {
 		switch m.branchTab {
 		case subRemotes:
 			return append([]string{h("n", "add"), h("d", "remove"), h("e", "edit url"), h("f", "fetch"), h("[ ]", "tabs")}, end...)
+		case subWorktrees:
+			return append([]string{h("space", "open"), h("n", "new"), h("d", "remove"), h("[ ]", "tabs")}, end...)
+		case subSubmodules:
+			return append([]string{h("space", "open"), h("u", "update"), h("n", "add"), h("d", "remove"), h("[ ]", "tabs")}, end...)
 		case subTags:
 			return append([]string{h("space", "checkout"), h("n", "new"), h("d", "delete"), h("P", "push tag"), h("[ ]", "tabs")}, end...)
 		}
@@ -181,7 +234,7 @@ func (m Model) listLen() int {
 	case tabGraph:
 		return len(m.commits)
 	case tabChanges:
-		return len(m.files())
+		return len(m.changeRows())
 	case tabBranches:
 		return m.branchLen()
 	case tabReflog:
@@ -202,6 +255,9 @@ func (m Model) detailLines() []string {
 	case tabGraph:
 		return m.commitLines(m.selectedCommitID(), w)
 	case tabChanges:
+		if dir := m.selectedDir(); dir != "" {
+			return m.dirLines(dir, w)
+		}
 		l, _, _, _ := m.fileLines(w)
 		return l
 	case tabBranches:
@@ -272,12 +328,22 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.help = false
 		case m.plan != nil:
 			m.plan = nil
+		case m.searching() != nil:
+			m.search = nil
+			m.note = ""
 		case m.filesEsc():
 		case p.anchor >= 0:
 			p.anchor = -1
 		case len(m.copied) > 0 && !p.focus && m.tab == tabGraph:
 			m.copied = nil
 			m.setNote("cleared the commits copied for cherry-picking", false)
+		case m.compare != "" && !p.focus && m.tab == tabGraph:
+			m.compare = ""
+			m.setNote("stopped comparing", false)
+		case !m.filter.Empty() && !p.focus && m.tab == tabGraph:
+			return m.setFilter(repo.Filter{})
+		case !p.focus && len(m.parents) > 0:
+			return m.back()
 		default:
 			p.focus = false
 		}
@@ -299,6 +365,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.learn, cmd = m.learn.Update(msg)
 		return m, cmd
 	}
+	if m.src == nil && k == "ctrl+r" {
+		return m.recentMenu()
+	}
 	if m.src == nil || !m.loaded {
 		return m, nil
 	}
@@ -306,6 +375,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.planKey(k)
 	}
 	if mm, cmd, ok := m.universalKey(k); ok {
+		return mm, cmd
+	}
+	if mm, cmd, ok := m.searchKey(k); ok {
 		return mm, cmd
 	}
 	if m.filesOpen() {
@@ -349,6 +421,15 @@ func (m Model) universalKey(k string) (Model, tea.Cmd, bool) {
 			m, cmd = m.inProgressMenu()
 			return m, cmd, true
 		}
+	case "ctrl+r":
+		if m.tab == tabGraph && len(m.copied) > 0 {
+			return m, nil, false // clears the commits copied, as in lazygit
+		}
+		m, cmd = m.recentMenu()
+		return m, cmd, true
+	case "ctrl+w", "{", "}":
+		m, cmd = m.diffOption(k)
+		return m, cmd, true
 	case "[", "]":
 		if m.tab == tabBranches {
 			d := 1
@@ -370,7 +451,7 @@ func (m Model) universalKey(k string) (Model, tea.Cmd, bool) {
 }
 
 func (m Model) switchTab(t tab) (tea.Model, tea.Cmd) {
-	m.tab, m.help, m.plan, m.menu = t, false, nil, nil
+	m.tab, m.help, m.plan, m.menu, m.search = t, false, nil, nil, nil
 	var cmds []tea.Cmd
 	if t == tabChanges && !m.statusBusy && m.src != nil {
 		m.statusBusy = true
@@ -410,6 +491,19 @@ func (m Model) listKey(k string) (tea.Model, tea.Cmd) {
 	if k == "enter" && (m.tab == tabGraph || m.tab == tabReflog || m.tab == tabStash) {
 		return m.openFiles()
 	}
+	if m.tab == tabChanges {
+		if k == "`" {
+			m.tree = !m.tree
+			m.panes[tabChanges].cur = widget.Cursor{}
+			m.moves++
+			return m, m.settled()
+		}
+		if dir := m.selectedDir(); dir != "" {
+			if mm, cmd, ok := m.dirKey(k, dir); ok {
+				return mm, cmd
+			}
+		}
+	}
 	switch k {
 	case "enter", "right", "l":
 		if m.listLen() > 0 {
@@ -418,6 +512,26 @@ func (m Model) listKey(k string) (tea.Model, tea.Cmd) {
 			m.lineMode = true
 		}
 		return m, m.ensure()
+	case "ctrl+s":
+		if m.tab == tabGraph {
+			return m.filterMenu()
+		}
+	case "ctrl+b":
+		if m.tab == tabChanges {
+			return m.fileFilterMenu()
+		}
+	case "ctrl+f":
+		if m.tab == tabChanges {
+			return m.findBase()
+		}
+	case "ctrl+p":
+		if m.tab == tabGraph {
+			return m.patchMenu()
+		}
+	case "W":
+		if m.tab == tabGraph {
+			return m.markCompare()
+		}
 	case "v":
 		if m.tab == tabGraph {
 			if p.anchor >= 0 {

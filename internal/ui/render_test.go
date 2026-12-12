@@ -31,6 +31,18 @@ func key(k string) tea.KeyMsg {
 		return tea.KeyMsg{Type: tea.KeyUp}
 	case "space":
 		return tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}}
+	case "ctrl+s":
+		return tea.KeyMsg{Type: tea.KeyCtrlS}
+	case "ctrl+p":
+		return tea.KeyMsg{Type: tea.KeyCtrlP}
+	case "ctrl+w":
+		return tea.KeyMsg{Type: tea.KeyCtrlW}
+	case "ctrl+r":
+		return tea.KeyMsg{Type: tea.KeyCtrlR}
+	case "ctrl+b":
+		return tea.KeyMsg{Type: tea.KeyCtrlB}
+	case "ctrl+f":
+		return tea.KeyMsg{Type: tea.KeyCtrlF}
 	}
 	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
 }
@@ -65,6 +77,9 @@ func run(m tea.Model, cmd tea.Cmd) tea.Model {
 	return m
 }
 
+// view is the frame as plain text.
+func view(m tea.Model) string { return ansi.Strip(m.View()) }
+
 func clock() time.Time { return repo.DemoNow() }
 
 // demoModel is a model that has read the demo repository.
@@ -86,10 +101,19 @@ var screens = []struct{ name, keys string }{
 	{"changes", "2"},
 	{"changes-hunks", "2 enter down"},
 	{"changes-untracked", "2 end"},
+	{"changes-tree", "2 `"},
+	{"changes-tree-dir", "2 ` down"},
 	{"branches", "3"},
 	{"branches-remote", "3 down down down down down"},
 	{"branches-tags", "3 ] ]"},
-	{"branches-remotes", "3 ["},
+	{"branches-remotes", "3 ] ] ]"},
+	{"branches-worktrees", "3 ] ] ] ]"},
+	{"branches-submodules", "3 ["},
+	{"graph-filter", "1 ctrl+s"},
+	{"graph-compare", "1 end W < enter"},
+	{"search", "1 /"},
+	{"graph-patch", "1 down enter space enter down space"},
+	{"graph-patch-menu", "1 down enter space ctrl+p"},
 	{"branches-menu", "3 down d"},
 	{"plan-rebase", "3 ] down r"},
 	{"plan-reset", "3 ] down g h"},

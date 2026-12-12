@@ -41,7 +41,7 @@ func TestSplitDiffWidths(t *testing.T) {
 func TestSplitDiffPairsAndEmphasis(t *testing.T) {
 	d := git.ParseDiff([]byte(sampleDiff))
 	lines := prepHunk("x.go", d.Hunks[0])
-	lay := layoutHunk(lines, 120, 2, nil)
+	lay := layoutHunk(lines, 120, 2, nil, nil)
 	if !lay.split {
 		t.Fatal("120 wide should split")
 	}
@@ -61,7 +61,7 @@ func TestSplitDiffPairsAndEmphasis(t *testing.T) {
 	if lines[1].cells[0].kind != tkKeyword {
 		t.Errorf("func is %d, want a keyword", lines[1].cells[0].kind)
 	}
-	if lay := layoutHunk(lines, 60, 2, nil); lay.split {
+	if lay := layoutHunk(lines, 60, 2, nil, nil); lay.split {
 		t.Error("60 wide should be one column")
 	}
 }
@@ -77,7 +77,7 @@ func FuzzSplitDiff(f *testing.F) {
 		w = w%300 + 1
 		d := git.ParseDiff(b)
 		for _, h := range d.Hunks {
-			for _, l := range layoutHunk(prepHunk("f.go", h), w, numWidth(d.Hunks), map[int]bool{0: true}).rows {
+			for _, l := range layoutHunk(prepHunk("f.go", h), w, numWidth(d.Hunks), map[int]bool{0: true}, map[int]bool{1: true}).rows {
 				if got := ansi.StringWidth(l); got != w {
 					t.Fatalf("row %d wide, want %d: %q", got, w, l)
 				}

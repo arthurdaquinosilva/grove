@@ -206,3 +206,113 @@ func (d FileDiff) PatchLines(i int, sel map[int]bool, reverse bool) string {
 	}
 	return b.String()
 }
+
+// Select is the diff with only the chosen changes, sel[hunk][line] (an
+// index into the hunk's Lines), as one patch. Forward, it applies to the
+// old side: an unchosen removal becomes context, an unchosen addition is
+// dropped. With reverse, it is built against the new side, to be applied
+// with git apply --reverse there (taking the changes out of a commit): an
+// unchosen addition becomes context, an unchosen removal is dropped. A
+// file created or deleted must be chosen whole: it cannot be half there.
+// It returns "" when no change is chosen.
+func (d FileDiff) Select(sel map[int]map[int]bool, reverse bool) (string, error) {
+	if d.Binary {
+		return "", fmt.Errorf("a binary file has no lines to pick")
+	}
+	whole, chosen := true, false
+	for i, h := range d.Hunks {
+		for j, l := range h.Lines {
+			if l != "" && (l[0] == '+' || l[0] == '-') {
+				if sel[i][j] {
+					chosen = true
+				} else {
+					whole = false
+				}
+			}
+		}
+	}
+	if !chosen {
+		return "", nil
+	}
+	for _, l := range d.Header {
+		if (strings.HasPrefix(l, "new file mode") || strings.HasPrefix(l, "deleted file mode")) && !whole {
+			return "", fmt.Errorf("a file the commit creates or deletes goes into a patch whole")
+		}
+	}
+	if d.Truncated {
+		return "", fmt.Errorf("the diff was cut short: too big to pick from")
+	}
+	keepAs, drop := byte('-'), byte('+') // what an unchosen change of each kind turns into
+	if reverse {
+		keepAs, drop = '+', '-'
+	}
+	var b strings.Builder
+	for _, l := range d.Header {
+		b.WriteString(l + "\n")
+	}
+	delta := 0 // lines the chosen changes above add, less those they remove
+	for i, h := range d.Hunks {
+		var body []string
+		oldN, newN, changes := 0, 0, 0
+		kept := false // whether the line a "\ No newline" marker belongs to was kept
+		for j, l := range h.Lines {
+			if l == "" {
+				continue
+			}
+			c := l[0]
+			switch {
+			case c == '\\':
+				if kept {
+					body = append(body, l)
+				}
+				continue
+			case c == ' ':
+			case sel[i][j]:
+				changes++
+			case c == keepAs:
+				l, c = " "+l[1:], ' '
+			case c == drop:
+				kept = false
+				continue
+			}
+			kept = true
+			body = append(body, l)
+			if c != '+' {
+				oldN++
+			}
+			if c != '-' {
+				newN++
+			}
+		}
+		if changes == 0 {
+			continue
+		}
+		// One side is as the diff has it; the other starts where the
+		// changes chosen above have moved it. A side with no lines names
+		// the line before.
+		var oldStart, newStart int
+		if reverse {
+			newStart, oldStart = h.NewStart, h.NewStart-delta
+			switch {
+			case newN == 0 && oldN > 0:
+				oldStart++
+			case oldN == 0 && newN > 0:
+				oldStart--
+			}
+		} else {
+			oldStart, newStart = h.OldStart, h.OldStart+delta
+			switch {
+			case oldN == 0 && newN > 0:
+				newStart++
+			case newN == 0 && oldN > 0:
+				newStart--
+			}
+		}
+		fmt.Fprintf(&b, "@@ -%d,%d +%d,%d @@\n", max(0, oldStart), oldN, max(0, newStart), newN)
+		for _, l := range body {
+			b.WriteString(l + "\n")
+		}
+		delta += newN - oldN
+	}
+	return b.String(), nil
+}

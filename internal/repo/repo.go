@@ -8,6 +8,7 @@ package repo
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"unicode"
@@ -37,6 +38,33 @@ type Query struct {
 	Max              int // 0 for no limit
 }
 
+// DiffOptions change how a diff is drawn: as lazygit's ctrl+w and { }.
+type DiffOptions struct {
+	IgnoreSpace bool // git diff --ignore-all-space
+	Context     int  // lines of context around a change; 0 for git's own (3)
+}
+
+// args are o as git diff options.
+func (o DiffOptions) args() []string {
+	var a []string
+	if o.IgnoreSpace {
+		a = append(a, "--ignore-all-space")
+	}
+	if o.Context > 0 {
+		a = append(a, fmt.Sprintf("--unified=%d", o.Context))
+	}
+	return a
+}
+
+// Filter narrows the graph to the commits that touched Path or whose
+// author name or email contains Author (any case); zero lets all through.
+type Filter struct {
+	Path, Author string
+}
+
+// Empty reports whether f lets every commit through.
+func (f Filter) Empty() bool { return f.Path == "" && f.Author == "" }
+
 // Pick is the outcome of applying one commit's change on top of another.
 type Pick struct {
 	Empty     bool     // the change is already there: git would stop with an empty commit
@@ -52,8 +80,9 @@ type Source interface {
 	Stamp() string
 
 	// Log lists up to max commits reachable from any ref or HEAD, children
-	// before parents.
-	Log(ctx context.Context, max int) ([]git.Commit, error)
+	// before parents; only those f lets through, with their parents
+	// rewritten to the nearest ones it lets through, as git log does.
+	Log(ctx context.Context, max int, f Filter) ([]git.Commit, error)
 	Refs(ctx context.Context) ([]git.Ref, error)
 	Reflog(ctx context.Context, max int) ([]git.ReflogEntry, error)
 	// Unreachable returns which of ids no ref or HEAD reaches: those only
@@ -83,12 +112,12 @@ type Source interface {
 	Changes(ctx context.Context, from, to string) ([]git.Change, error)
 	// ChangeDiff is the diff of one change between from and to, as
 	// Changes listed it; from "" means to is a root commit.
-	ChangeDiff(ctx context.Context, from, to string, ch git.Change) (git.FileDiff, error)
+	ChangeDiff(ctx context.Context, from, to string, ch git.Change, o DiffOptions) (git.FileDiff, error)
 
 	Status(ctx context.Context) (git.Status, error)
 	// Diff is a path's staged (HEAD to index) or unstaged (index to work
 	// tree) diff; for an untracked path, the whole file as added.
-	Diff(ctx context.Context, f git.FileStatus, staged bool) (git.FileDiff, error)
+	Diff(ctx context.Context, f git.FileStatus, staged bool, o DiffOptions) (git.FileDiff, error)
 	// HashWork is the blob id the work tree's version of path would get if
 	// it were added, or "" when there is none.
 	HashWork(ctx context.Context, path string) (string, error)
@@ -103,6 +132,16 @@ type Source interface {
 	Stashes(ctx context.Context) ([]git.ReflogEntry, error)
 	// Remotes lists the configured remotes.
 	Remotes(ctx context.Context) ([]git.RemoteConfig, error)
+	// Worktrees lists the repository's work trees, the main one first.
+	Worktrees(ctx context.Context) ([]git.Worktree, error)
+	// Submodules lists the submodules the index records.
+	Submodules(ctx context.Context) ([]git.Submodule, error)
+	// Blame lists the commits that last changed the given lines of path
+	// in HEAD: ranges of (first line, count), from 1.
+	Blame(ctx context.Context, path string, ranges [][2]int) ([]string, error)
+	// Open reads another repository: a worktree or a submodule (dir
+	// relative to the root, or absolute).
+	Open(dir string) (Source, Info, error)
 	// Editor is the editor git would open: GIT_EDITOR, core.editor,
 	// VISUAL, EDITOR, then vi.
 	Editor(ctx context.Context) (string, error)
@@ -155,3 +194,8 @@ func drop(r rune) bool {
 	}
 	return false
 }
+
+var (
+	_ Source = (*Git)(nil)
+	_ Source = (*Demo)(nil)
+)

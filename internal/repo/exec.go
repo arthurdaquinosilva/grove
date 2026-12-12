@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,7 +27,15 @@ type Command struct {
 	Message string
 	// Env adds variables, such as GIT_COMMITTER_DATE.
 	Env []string
+	// Files are written to <git dir>/grove/<name> before the command
+	// runs, and kept: a patch, a message, that the exec steps of a rebase
+	// read, maybe after it stopped and went on. FilePath says where.
+	Files map[string]string
 }
+
+// FilePath is where Command.Files puts name for the repository whose git
+// directory is gitDir.
+func FilePath(gitDir, name string) string { return filepath.Join(gitDir, "grove", name) }
 
 // String is the command as a person would type it, without the to-do
 // list or message grove supplies.
@@ -123,6 +132,19 @@ func (g *Git) command(ctx context.Context, c Command) (*exec.Cmd, func(), error)
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true", "GIT_SEQUENCE_EDITOR=true")
 	cmd.Env = append(cmd.Env, c.Env...)
+	if len(c.Files) > 0 {
+		if err := os.MkdirAll(filepath.Join(g.gitDir, "grove"), 0o700); err != nil {
+			return nil, nil, err
+		}
+		for name, body := range c.Files {
+			if name != filepath.Base(name) || name == "." || name == ".." {
+				return nil, nil, fmt.Errorf("bad file name %q", name)
+			}
+			if err := os.WriteFile(FilePath(g.gitDir, name), []byte(body), 0o600); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
 	var dir string
 	cleanup := func() {
 		if dir != "" {
@@ -318,3 +340,42 @@ func (g *Git) Editor(ctx context.Context) (string, error) {
 
 // Editor implements Source.
 func (d *Demo) Editor(context.Context) (string, error) { return "", ErrDemo }
+
+// Worktrees implements Source: the main work tree, and a second one
+// where the README typo fix was made.
+func (d *Demo) Worktrees(context.Context) ([]git.Worktree, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return []git.Worktree{
+		{Path: "/home/ana/src/lantern", Head: d.refs["refs/heads/"+d.head], Branch: d.head},
+		{Path: "/home/ana/src/lantern-typo", Head: d.refs["refs/heads/fix/readme-typo"], Branch: "fix/readme-typo"},
+	}, nil
+}
+
+// Submodules implements Source: the protocol definitions, shared with
+// the other lantern services, one commit behind what is checked out.
+func (d *Demo) Submodules(context.Context) ([]git.Submodule, error) {
+	return []git.Submodule{{Name: "proto", Path: "proto", URL: "git@github.com:lantern-dev/proto.git",
+		Recorded: fakeID("proto", "v3"), Head: fakeID("proto", "v4")}}, nil
+}
+
+// Open implements Source: the demo has nothing else to open.
+func (d *Demo) Open(string) (Source, Info, error) { return nil, Info{}, ErrDemo }
+
+// Blame implements Source: the newest commit that touched path.
+func (d *Demo) Blame(_ context.Context, path string, ranges [][2]int) ([]string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	head := d.reach([]string{d.refs["refs/heads/"+d.head]})
+	for _, c := range d.commits {
+		if !head[c.ID] {
+			continue
+		}
+		for _, ch := range c.changes {
+			if ch.Path == path {
+				return []string{c.ID}, nil
+			}
+		}
+	}
+	return nil, nil
+}

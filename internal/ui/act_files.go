@@ -175,7 +175,7 @@ func (m Model) startCommit(noVerify bool) (Model, tea.Cmd) {
 		})
 	}
 	if m.staged() == 0 {
-		if len(m.files()) == 0 {
+		if len(m.allFiles()) == 0 {
 			m.setNote("nothing to commit", true)
 			return m, nil
 		}
@@ -261,7 +261,7 @@ func (m Model) resetOptions() (Model, tea.Cmd) {
 
 // stashPrompt asks for a message, then stashes with extra flags.
 func (m Model) stashPrompt(label string, flags []string) (Model, tea.Cmd) {
-	if len(m.files()) == 0 {
+	if len(m.allFiles()) == 0 {
 		m.setNote("nothing to stash", true)
 		return m, nil
 	}

@@ -192,7 +192,7 @@ func doctor(dir string, w io.Writer) int {
 	}
 
 	t2 := time.Now()
-	commits, logErr := src.Log(ctx, 3000)
+	commits, logErr := src.Log(ctx, 3000, repo.Filter{})
 	tookLog := time.Since(t2)
 	t3 := time.Now()
 	refs, refErr := src.Refs(ctx)

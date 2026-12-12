@@ -21,31 +21,35 @@ func ctx() (context.Context, context.CancelFunc) {
 
 // repoMsg is a reading of the repository's history and refs.
 type repoMsg struct {
-	info    repo.Info
-	stamp   string
-	commits []git.Commit
-	refs    []git.Ref
-	reflog  []git.ReflogEntry
-	lost    map[string]bool
-	stashes []git.ReflogEntry
-	remotes []git.RemoteConfig
-	err     error
+	info       repo.Info
+	stamp      string
+	commits    []git.Commit
+	refs       []git.Ref
+	reflog     []git.ReflogEntry
+	lost       map[string]bool
+	stashes    []git.ReflogEntry
+	remotes    []git.RemoteConfig
+	worktrees  []git.Worktree
+	submodules []git.Submodule
+	src        repo.Source // what it was read from
+	filter     repo.Filter // what the graph was read with
+	err        error
 }
 
 func (m Model) reload() tea.Cmd { return m.startReload() }
 
 // startReload reads history, refs and the reflog.
 func (m Model) startReload() tea.Cmd {
-	src := m.src
+	src, filter := m.src, m.filter
 	return func() tea.Msg {
 		c, cancel := ctx()
 		defer cancel()
-		var r repoMsg
+		r := repoMsg{filter: filter, src: src}
 		r.stamp = src.Stamp() // before reading, so a change while reading is seen next time
 		if r.info, r.err = src.Info(c); r.err != nil {
 			return r
 		}
-		if r.commits, r.err = src.Log(c, logMax); r.err != nil {
+		if r.commits, r.err = src.Log(c, logMax, filter); r.err != nil {
 			return r
 		}
 		if r.refs, r.err = src.Refs(c); r.err != nil {
@@ -64,7 +68,13 @@ func (m Model) startReload() tea.Cmd {
 		if r.stashes, r.err = src.Stashes(c); r.err != nil {
 			return r
 		}
-		r.remotes, r.err = src.Remotes(c)
+		if r.remotes, r.err = src.Remotes(c); r.err != nil {
+			return r
+		}
+		// Neither is worth failing the whole reading for: an odd
+		// worktree or .gitmodules leaves its list empty.
+		r.worktrees, _ = src.Worktrees(c)
+		r.submodules, _ = src.Submodules(c)
 		return r
 	}
 }
@@ -72,6 +82,7 @@ func (m Model) startReload() tea.Cmd {
 type statusMsg struct {
 	st  git.Status
 	err error
+	src repo.Source
 }
 
 func (m Model) loadStatus() tea.Cmd {
@@ -83,7 +94,7 @@ func (m Model) loadStatus() tea.Cmd {
 		c, cancel := ctx()
 		defer cancel()
 		st, err := src.Status(c)
-		return statusMsg{st, err}
+		return statusMsg{st, err, src}
 	}
 }
 
@@ -167,10 +178,11 @@ type fileDiff struct {
 type diffMsg struct {
 	path string
 	d    *fileDiff
+	src  repo.Source
 }
 
 func (m Model) loadDiff(f git.FileStatus) tea.Cmd {
-	src := m.src
+	src, opt := m.src, m.diffOpt
 	return func() tea.Msg {
 		c, cancel := ctx()
 		defer cancel()
@@ -179,26 +191,26 @@ func (m Model) loadDiff(f git.FileStatus) tea.Cmd {
 			b, err := src.ReadFile(f.Path)
 			if err != nil {
 				d.err = err
-				return diffMsg{f.Path, d}
+				return diffMsg{f.Path, d, src}
 			}
 			text := string(b)
 			d.eol = strings.HasSuffix(text, "\n")
 			d.lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 			d.conflicts = git.ParseConflicts(d.lines)
-			return diffMsg{f.Path, d}
+			return diffMsg{f.Path, d, src}
 		}
 		if f.HasStaged() {
-			if d.staged, d.err = src.Diff(c, f, true); d.err != nil {
-				return diffMsg{f.Path, d}
+			if d.staged, d.err = src.Diff(c, f, true, opt); d.err != nil {
+				return diffMsg{f.Path, d, src}
 			}
 		}
 		if f.HasUnstaged() {
-			if d.unstaged, d.err = src.Diff(c, f, false); d.err != nil {
-				return diffMsg{f.Path, d}
+			if d.unstaged, d.err = src.Diff(c, f, false, opt); d.err != nil {
+				return diffMsg{f.Path, d, src}
 			}
 		}
 		d.work, _ = src.HashWork(c, f.Path)
-		return diffMsg{f.Path, d}
+		return diffMsg{f.Path, d, src}
 	}
 }
 

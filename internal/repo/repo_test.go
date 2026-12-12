@@ -48,7 +48,7 @@ func TestOpen(t *testing.T) {
 	}
 	// An empty repository has no history, refs or reflog, and no error.
 	ctx := context.Background()
-	if cs, err := g.Log(ctx, 10); err != nil || len(cs) != 0 {
+	if cs, err := g.Log(ctx, 10, Filter{}); err != nil || len(cs) != 0 {
 		t.Errorf("empty log: %v %v", cs, err)
 	}
 	if rs, err := g.Refs(ctx); err != nil || len(rs) != 0 {
@@ -115,7 +115,7 @@ func history(t *testing.T) (string, *Git) {
 func TestGitSource(t *testing.T) {
 	dir, g := history(t)
 	ctx := context.Background()
-	cs, err := g.Log(ctx, 100)
+	cs, err := g.Log(ctx, 100, Filter{})
 	if err != nil || len(cs) != 4 {
 		t.Fatalf("log: %d commits, %v", len(cs), err)
 	}
@@ -186,12 +186,12 @@ func TestGitSource(t *testing.T) {
 	if readme.Staged != 'M' || readme.Unstaged != 'M' || untracked.Path != "new\tfile ✓.txt" {
 		t.Errorf("status files: %+v", st.Files)
 	}
-	staged, _ := g.Diff(ctx, readme, true)
-	unstaged, _ := g.Diff(ctx, readme, false)
+	staged, _ := g.Diff(ctx, readme, true, DiffOptions{})
+	unstaged, _ := g.Diff(ctx, readme, false, DiffOptions{})
 	if len(staged.Hunks) != 1 || staged.Hunks[0].Added() != 1 || len(unstaged.Hunks) != 1 {
 		t.Errorf("diffs: %+v / %+v", staged, unstaged)
 	}
-	if d, err := g.Diff(ctx, untracked, false); err != nil || len(d.Hunks) != 1 || d.Hunks[0].Added() != 1 {
+	if d, err := g.Diff(ctx, untracked, false, DiffOptions{}); err != nil || len(d.Hunks) != 1 || d.Hunks[0].Added() != 1 {
 		t.Errorf("untracked diff: %+v %v", d, err)
 	}
 	work, _ := g.HashWork(ctx, readme.Path)
@@ -204,7 +204,7 @@ func TestGitSource(t *testing.T) {
 	if st, _ = g.Status(ctx); st.Files[0].Unstaged != '.' {
 		t.Errorf("after staging the hunk: %+v", st.Files[0])
 	}
-	staged, _ = g.Diff(ctx, st.Files[0], true)
+	staged, _ = g.Diff(ctx, st.Files[0], true, DiffOptions{})
 	if err := g.ApplyCached(ctx, staged.Patch(0), true); err != nil {
 		t.Fatalf("unstage hunk: %v", err)
 	}
@@ -321,7 +321,7 @@ func TestHugeDiffIsCut(t *testing.T) {
 	}
 	write(t, dir, "huge.txt", b.String())
 	ctx := context.Background()
-	d, err := g.Diff(ctx, git.FileStatus{Path: "huge.txt", Kind: git.Untracked}, false)
+	d, err := g.Diff(ctx, git.FileStatus{Path: "huge.txt", Kind: git.Untracked}, false, DiffOptions{})
 	if err != nil || !d.Truncated || len(d.Hunks) != 1 || d.Patch(0) != "" {
 		t.Fatalf("huge untracked diff: truncated %v, %d hunks, %v", d.Truncated, len(d.Hunks), err)
 	}
@@ -422,7 +422,7 @@ func TestPatchLines(t *testing.T) {
 	g, _, _ := Open(dir)
 	ctx := context.Background()
 	f := git.FileStatus{Path: "f.txt", Kind: git.Tracked, Staged: '.', Unstaged: 'M'}
-	d, err := g.Diff(ctx, f, false)
+	d, err := g.Diff(ctx, f, false, DiffOptions{})
 	if err != nil || len(d.Hunks) != 1 {
 		t.Fatalf("%d hunks, %v", len(d.Hunks), err)
 	}
@@ -449,7 +449,7 @@ func TestPatchLines(t *testing.T) {
 	}
 	// Now unstage just "six" from the staged diff.
 	f.Staged, f.Unstaged = 'M', 'M'
-	sd, _ := g.Diff(ctx, f, true)
+	sd, _ := g.Diff(ctx, f, true, DiffOptions{})
 	sel = map[int]bool{}
 	for j, l := range sd.Hunks[0].Lines {
 		if l == "+six" {
@@ -465,5 +465,78 @@ func TestPatchLines(t *testing.T) {
 	}
 	if d.PatchLines(0, map[int]bool{}, false) != "" {
 		t.Error("a patch with no chosen change")
+	}
+}
+
+// The graph filter is git log's own: by path, with parents rewritten so
+// the graph stays connected, and by author, as a plain string in any case.
+func TestLogFilter(t *testing.T) {
+	dir := t.TempDir()
+	run(t, dir, "init", "-q")
+	commit := func(file, author, msg string) {
+		write(t, dir, file, msg+"\n")
+		run(t, dir, "add", file)
+		run(t, dir, "-c", "user.name=x", "commit", "-q", "--author", author, "-m", msg)
+	}
+	commit("a", "Ana <ana@x.io>", "one")
+	commit("b", "Ben <ben@x.io>", "two")
+	commit("a", "Ben <ben@x.io>", "three")
+	commit("dir/c", "Ana <ana@x.io>", "four")
+	g, _, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	subjects := func(cs []git.Commit) string {
+		var s []string
+		for _, c := range cs {
+			s = append(s, c.Subject)
+		}
+		return strings.Join(s, ",")
+	}
+	cs, err := g.Log(ctx, 0, Filter{Path: "a"})
+	if err != nil || subjects(cs) != "three,one" {
+		t.Fatalf("path a: %s %v", subjects(cs), err)
+	}
+	if len(cs[0].Parents) != 1 || cs[0].Parents[0] != cs[1].ID {
+		t.Fatalf("parents not rewritten: %v", cs[0].Parents)
+	}
+	if cs, _ := g.Log(ctx, 0, Filter{Path: "dir"}); subjects(cs) != "four" {
+		t.Fatalf("directory: %s", subjects(cs))
+	}
+	if cs, _ := g.Log(ctx, 0, Filter{Author: "BEN@"}); subjects(cs) != "three,two" {
+		t.Fatalf("author: %s", subjects(cs))
+	}
+	// A regex character is taken literally.
+	if cs, _ := g.Log(ctx, 0, Filter{Author: "a.a"}); len(cs) != 0 {
+		t.Fatalf("author a.a matched %s", subjects(cs))
+	}
+	if cs, _ := g.Log(ctx, 0, Filter{Author: "ana", Path: "a"}); subjects(cs) != "one" {
+		t.Fatalf("both: %s", subjects(cs))
+	}
+}
+
+func TestDiffOptions(t *testing.T) {
+	dir := t.TempDir()
+	run(t, dir, "init", "-q")
+	write(t, dir, "f", "a\nb\nc\nd\ne\nf\ng\nh\ni\n")
+	run(t, dir, "add", "f")
+	run(t, dir, "commit", "-q", "-m", "one")
+	write(t, dir, "f", "a\nb\nc\nd\nE\nf\ng\nh\ni  \n")
+	g, _, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	f := git.FileStatus{Path: "f", Kind: git.Tracked, Staged: '.', Unstaged: 'M'}
+	d, _ := g.Diff(ctx, f, false, DiffOptions{})
+	if len(d.Hunks) != 1 || d.Hunks[0].Removed() != 2 {
+		t.Fatalf("default: %+v", d.Hunks)
+	}
+	if d, _ := g.Diff(ctx, f, false, DiffOptions{IgnoreSpace: true}); len(d.Hunks) != 1 || d.Hunks[0].Removed() != 1 {
+		t.Fatalf("-w: %+v", d.Hunks)
+	}
+	if d, _ := g.Diff(ctx, f, false, DiffOptions{Context: 1}); len(d.Hunks) != 2 {
+		t.Fatalf("-U1: %d hunks", len(d.Hunks))
 	}
 }

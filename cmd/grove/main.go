@@ -16,6 +16,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/arthurdaquinosilva/grove/internal/git"
+	"github.com/arthurdaquinosilva/grove/internal/recent"
 	"github.com/arthurdaquinosilva/grove/internal/repo"
 	"github.com/arthurdaquinosilva/grove/internal/ui"
 	"github.com/arthurdaquinosilva/tuikit/style"
@@ -137,10 +138,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if c.demo {
 		opts.Source = repo.NewDemo()
 	} else {
-		src, _, err := repo.OpenTraced(c.dir, trace)
+		opts.RecentFile = recent.DefaultFile()
+		src, info, err := repo.OpenTraced(c.dir, trace)
 		switch {
 		case err == nil:
 			opts.Source = src
+			_ = recent.Add(opts.RecentFile, info.Root)
 		case !errors.Is(err, repo.ErrNotRepo):
 			// The UI explains a directory that is not a repository; these
 			// (no git, too old a git) it cannot help with.

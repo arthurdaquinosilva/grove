@@ -13,6 +13,7 @@ import (
 	"github.com/arthurdaquinosilva/grove/internal/git"
 	"github.com/arthurdaquinosilva/grove/internal/graph"
 	"github.com/arthurdaquinosilva/grove/internal/plan"
+	"github.com/arthurdaquinosilva/grove/internal/recent"
 	"github.com/arthurdaquinosilva/grove/internal/repo"
 	"github.com/arthurdaquinosilva/tuikit/chrome"
 	"github.com/arthurdaquinosilva/tuikit/format"
@@ -59,6 +60,9 @@ type Options struct {
 	// Interval between checks for changes made outside grove; 2 s when
 	// zero, never when negative (tests).
 	Interval time.Duration
+	// RecentFile is where the repositories grove opened are listed, for
+	// ctrl+r; "" keeps no list (tests).
+	RecentFile string
 	// Settle is how long the selection must rest before its detail is
 	// read, so holding a key does not start a git command per row; 80 ms
 	// when zero, none when negative (tests).
@@ -89,7 +93,8 @@ type Model struct {
 	clock    func() time.Time
 	interval time.Duration
 	settle   time.Duration
-	moves    int // counts selection moves, to know when one has settled
+	recent   string // Options.RecentFile
+	moves    int    // counts selection moves, to know when one has settled
 
 	src     repo.Source
 	info    repo.Info
@@ -98,15 +103,18 @@ type Model struct {
 	stamp   string
 	busy    bool // a reload is running
 
-	commits []git.Commit
-	rows    []graph.Row
-	index   map[string]int       // commit id → position in commits
-	refsAt  map[string][]git.Ref // commit id → refs pointing at it
-	refs    []git.Ref            // in display order
-	reflog  []git.ReflogEntry
-	lost    map[string]bool // commits only the reflog reaches
-	stashes []git.ReflogEntry
-	remotes []git.RemoteConfig
+	commits    []git.Commit
+	rows       []graph.Row
+	index      map[string]int       // commit id → position in commits
+	refsAt     map[string][]git.Ref // commit id → refs pointing at it
+	refs       []git.Ref            // in display order
+	reflog     []git.ReflogEntry
+	lost       map[string]bool // commits only the reflog reaches
+	stashes    []git.ReflogEntry
+	remotes    []git.RemoteConfig
+	worktrees  []git.Worktree
+	submodules []git.Submodule
+	parents    []parentRepo // the repositories grove came from into a submodule
 
 	status     *git.Status
 	statusErr  error
@@ -126,7 +134,7 @@ type Model struct {
 	learn    viewport.Model
 
 	branchTab    int // the Branches sub-tab: local, remote, tags, remotes
-	branchCurs   [4]widget.Cursor
+	branchCurs   [numSub]widget.Cursor
 	stashDetails map[string]*commitDetail
 	cfiles       [numTabs]commitFiles   // a commit's files, open in place of a list
 	changeDiffs  map[string]*changeDiff // a file's diff within a commit
@@ -134,6 +142,15 @@ type Model struct {
 	line         int                    // the selected line in the Changes detail, for line staging
 	lineMode     bool                   // the Changes detail selects lines, not hunks
 	conflict     int                    // the selected conflict in a conflicted file
+	search       *searchState           // the last search (/), while it lasts
+	filter       repo.Filter            // what the graph is narrowed to (ctrl+s)
+	compare      string                 // the commit marked with W, to diff others against
+	patch        *customPatch           // lines picked from a commit (space in its diff), for ctrl+p
+	diffOpt      repo.DiffOptions       // whitespace and context (ctrl+w, { })
+	fileFilter   fileFilter             // which changed files the Changes list shows (ctrl+b)
+	recentFirst  bool                   // branches and tags sorted by date, not name (s)
+	tree         bool                   // the Changes list as a tree (`)
+	collapsed    map[string]bool        // directories folded in the tree
 	running      string                 // the command running now
 	log          []logEntry
 	showLog      bool
@@ -147,7 +164,7 @@ type Model struct {
 // New returns the initial model.
 func New(opts Options) Model {
 	m := Model{
-		version: opts.Version, clock: opts.Now, interval: opts.Interval, src: opts.Source,
+		version: opts.Version, clock: opts.Now, interval: opts.Interval, src: opts.Source, recent: opts.RecentFile,
 		details: map[string]*commitDetail{}, diffs: map[string]*fileDiff{}, learn: viewport.New(0, 0),
 		lost: map[string]bool{}, stashDetails: map[string]*commitDetail{}, changeDiffs: map[string]*changeDiff{},
 	}
@@ -226,10 +243,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case repoMsg:
+		if msg.src != m.src {
+			return m, nil // from a repository grove has left
+		}
 		m.busy = false
+		if msg.filter != m.filter {
+			// Read before the filter changed: read again.
+			m.busy = true
+			return m, m.startReload()
+		}
 		m.apply(msg)
 		return m, m.ensure()
 	case statusMsg:
+		if msg.src != m.src {
+			return m, nil
+		}
 		m.statusBusy = false
 		m.applyStatus(msg)
 		return m, m.ensure()
@@ -258,9 +286,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return msg.then(m, msg.msg)
 	case diffMsg:
+		if msg.src != m.src {
+			return m, nil
+		}
 		m.diffs[msg.path] = msg.d
 		m.clampHunk()
 		return m, nil
+	case baseMsg:
+		return m.applyBase(msg)
 	case planMsg:
 		if m.plan != nil && m.plan.op == msg.op {
 			m.plan.p, m.plan.err, m.plan.loading = msg.p, msg.err, false
@@ -291,6 +324,7 @@ func (m *Model) apply(r repoMsg) {
 	git.SetAbbrev(r.info.Abbrev)
 	m.commits, m.reflog, m.lost = r.commits, r.reflog, r.lost
 	m.stashes, m.remotes = r.stashes, r.remotes
+	m.worktrees, m.submodules = r.worktrees, r.submodules
 	m.index = make(map[string]int, len(m.commits))
 	gc := make([]graph.Commit, len(m.commits))
 	for i, c := range m.commits {
@@ -347,17 +381,16 @@ func (m *Model) applyStatus(s statusMsg) {
 	if s.err != nil {
 		return
 	}
-	sel := m.selectedFile()
+	sel, dir := m.selectedFile(), m.selectedDir()
 	m.status = &s.st
 	files := m.files()
-	if sel != nil {
-		for i, f := range files {
-			if f.Path == sel.Path {
-				m.panes[tabChanges].cur.Pos = i
-			}
+	rows := m.changeRows()
+	for i, r := range rows {
+		if sel != nil && r.file >= 0 && files[r.file].Path == sel.Path || dir != "" && r.dir == dir {
+			m.panes[tabChanges].cur.Pos = i
 		}
 	}
-	m.panes[tabChanges].cur.Pos = min(m.panes[tabChanges].cur.Pos, max(0, len(files)-1))
+	m.panes[tabChanges].cur.Pos = min(m.panes[tabChanges].cur.Pos, max(0, len(rows)-1))
 	// Diffs are cached until the status says the file changed. The work
 	// tree can change without the status line changing (more edits to a
 	// modified file), so the selected file's diff is read again, and shown
@@ -377,6 +410,13 @@ func (m *Model) applyStatus(s statusMsg) {
 // ensure starts loading whatever the current screen needs and lacks.
 func (m Model) ensure() tea.Cmd {
 	if m.src == nil || !m.loaded {
+		return nil
+	}
+	if f := m.cfiles[m.tab]; f.open && f.from != "" {
+		if key := compareKey(f.from, f.id); m.details[key] == nil {
+			m.details[key] = &commitDetail{loading: true}
+			return m.loadCompare(f.from, f.id)
+		}
 		return nil
 	}
 	switch m.tab {
@@ -430,7 +470,12 @@ func (m Model) header() chrome.Header {
 		} else if m.loaded {
 			where += style.S.Muted.Render(" · no commits")
 		}
-		status = []string{style.S.Subtle.Render(r.Name), where, m.stateItem()}
+		name := style.S.Subtle.Render(r.Name)
+		if len(m.parents) > 0 {
+			// In a submodule: where it sits, and that esc goes back.
+			name = style.S.Muted.Render(m.parents[len(m.parents)-1].name+" › ") + name
+		}
+		status = []string{name, where, m.stateItem()}
 	}
 	return chrome.Header{Logo: logo, Tabs: tabs, Active: active, Status: status}
 }
@@ -460,7 +505,7 @@ func (m Model) View() string {
 	hints := m.hints()
 	switch {
 	case m.help:
-		body = chrome.Help(style.S.Muted.Render("grove "+m.version), helpGroups, helpNote, bw, bh)
+		body = chrome.Help(style.S.Muted.Render("grove "+m.version), m.helpFor(), helpNote, bw, bh)
 		hints = []string{chrome.Hint("esc", "close")}
 	case m.tab == tabLearn:
 		body = widget.Card("Learn", style.S.Muted.Render(format.Percent(m.learn.ScrollPercent()*100)),
@@ -505,10 +550,17 @@ func (m Model) noteText() string {
 // notRepo explains what grove needs when it was started outside a
 // repository.
 func (m Model) notRepo(w, h int) string {
+	if s, open := m.side(w, h); open {
+		return s // the recent repositories (ctrl+r)
+	}
 	inner := widget.CardInner(w)
 	body := []string{style.S.Big.Render("Not a repository"), ""}
 	body = append(body, wrap("grove shows a git repository: start it inside a work tree, or give it a path (grove ~/code/project). "+
 		"To look around first, grove --demo opens a made-up one.", inner, style.S.Subtle)...)
+	if len(recent.Load(m.recent)) > 0 {
+		body = append(body, "")
+		body = append(body, wrap("ctrl+r lists the repositories grove opened before.", inner, style.S.Subtle)...)
+	}
 	body = append(body, "")
 	body = append(body, wrap("git decides what a repository is: it walks up from the current directory looking for .git, "+
 		"and git rev-parse --show-toplevel says where it found one.", inner, style.S.Muted)...)

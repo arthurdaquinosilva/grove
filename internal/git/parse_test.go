@@ -182,6 +182,8 @@ func FuzzParsers(f *testing.F) {
 	f.Add([]byte(sampleDiff))
 	f.Add([]byte("1 MM N... 100644 100644 100644 a b c\x002 R. x\x00"))
 	f.Add([]byte(":100644 100644 a b R1\x00x\x00"))
+	f.Add([]byte("worktree /a\nHEAD " + idA + "\nbranch refs/heads/x\n\nworktree /b\nbare\n"))
+	f.Add([]byte("160000 " + idA + " 0\tsub\x00submodule.a.b.path\nsub\x00"))
 	f.Add([]byte("refs/heads/x\x00" + idA + "\x00\x00commit\x00\x00ahead -1\x00\x00-1 2\x00s"))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		ParseLog(b)
@@ -197,10 +199,16 @@ func FuzzParsers(f *testing.F) {
 			d.PatchLines(i, map[int]bool{0: true, 1: true, 3: true}, false)
 			d.PatchLines(i, map[int]bool{2: true}, true)
 		}
+		d.Select(map[int]map[int]bool{0: {0: true, 2: true}, 1: {1: true}}, false)
+		d.Select(map[int]map[int]bool{0: {1: true}, 1: {0: true, 2: true}}, true)
 		ParseTrack(string(b))
 		ParseMergeTree(b)
 		ParseVersion(string(b))
 		ParseRemotes(b)
+		ParseWorktrees(b)
+		ParseGitlinks(b)
+		ParseSubmoduleConfig(b)
+		ParseBlameCommits(b)
 		lines := strings.Split(string(b), "\n")
 		for _, c := range ParseConflicts(lines) {
 			Resolve(lines, c, "both")
@@ -231,5 +239,35 @@ func TestParseConflicts(t *testing.T) {
 	}
 	if ParseConflicts([]string{"<<<<<<<< not a marker", "=======", ">>>>>>>"}) != nil {
 		t.Error("an 8-character marker")
+	}
+}
+
+func TestParsePlaces(t *testing.T) {
+	wt := ParseWorktrees([]byte("worktree /r\nHEAD " + idA + "\nbranch refs/heads/main\n\nworktree /r-fix\nHEAD " + idA +
+		"\ndetached\nlocked on a usb disk\n\nworktree /gone\nHEAD " + idA + "\nbranch refs/heads/x/y\nprunable gitdir file points to non-existent location\n\n"))
+	if len(wt) != 3 || wt[0].Branch != "main" || wt[0].Head != idA || !wt[1].Detached || !wt[1].Locked || wt[1].Reason != "on a usb disk" ||
+		wt[2].Branch != "x/y" || !wt[2].Prunable {
+		t.Errorf("%+v", wt)
+	}
+	z := ParseWorktrees([]byte("worktree /a b\x00bare\x00\x00worktree /c\nd\x00HEAD " + idA + "\x00detached\x00\x00"))
+	if len(z) != 2 || z[0].Path != "/a b" || !z[0].Bare || z[1].Path != "/c\nd" {
+		t.Errorf("-z: %+v", z)
+	}
+	gl := ParseGitlinks([]byte("100644 " + idA + " 0\tfile\x00160000 " + idA + " 0\tlib/sub\x00160000 " + idA + " 1\tlib/sub\x00"))
+	if len(gl) != 1 || gl[0].Path != "lib/sub" || gl[0].ID != idA {
+		t.Errorf("gitlinks: %+v", gl)
+	}
+	names, path, url := ParseSubmoduleConfig([]byte("submodule.lib/sub.path\nlib/sub\x00submodule.lib/sub.url\nhttps://x/sub.git\x00submodule.v1.0.path\nv1\x00"))
+	if fmt.Sprint(names) != "[lib/sub v1.0]" || path["lib/sub"] != "lib/sub" || url["lib/sub"] != "https://x/sub.git" || path["v1.0"] != "v1" {
+		t.Errorf("config: %v %v %v", names, path, url)
+	}
+}
+
+func TestParseBlameCommits(t *testing.T) {
+	idB := strings.Repeat("b", 40)
+	out := idA + " 3 3 2\nauthor A\nfilename f\n\tline three\n" + idA + " 4 4\n\tline four\n" + idB + " 9 5 1\nauthor B\nsummary 1 2 3\nfilename f\n\tline five\n" +
+		"\t" + strings.Repeat("c", 40) + " 1 2\n"
+	if got := fmt.Sprint(ParseBlameCommits([]byte(out))); got != fmt.Sprint([]string{idA, idB}) {
+		t.Errorf("%s", got)
 	}
 }

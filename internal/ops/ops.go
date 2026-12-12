@@ -252,7 +252,21 @@ func AmendInto(ctx context.Context, r Reader, head, target string) ([]repo.Comma
 
 // ResetAuthor makes the current user target's author.
 func ResetAuthor(ctx context.Context, r Reader, head, target string) (repo.Command, error) {
-	amend := []string{"commit", "--amend", "--only", "--allow-empty", "--no-edit", "--reset-author"}
+	return amendAuthor(ctx, r, head, target, "--reset-author")
+}
+
+// SetAuthor makes author ("Name <email>") target's author.
+func SetAuthor(ctx context.Context, r Reader, head, target, author string) (repo.Command, error) {
+	if strings.ContainsAny(author, "\n\r") || !strings.Contains(author, "<") || !strings.HasSuffix(strings.TrimSpace(author), ">") {
+		return repo.Command{}, errors.New(`an author is "Name <email>"`)
+	}
+	return amendAuthor(ctx, r, head, target, "--author="+strings.TrimSpace(author))
+}
+
+// amendAuthor amends target with an author option: HEAD directly, an
+// older commit from an exec step after picking it.
+func amendAuthor(ctx context.Context, r Reader, head, target, opt string) (repo.Command, error) {
+	amend := []string{"commit", "--amend", "--only", "--allow-empty", "--no-edit", opt}
 	if target == head {
 		return repo.Command{Args: amend}, nil
 	}
@@ -260,7 +274,34 @@ func ResetAuthor(ctx context.Context, r Reader, head, target string) (repo.Comma
 	if err != nil {
 		return repo.Command{}, err
 	}
-	return rebase(base, Todo(cs, Edit{After: map[string]string{target: "git " + strings.Join(amend, " ")}}), ""), nil
+	quoted := make([]string, len(amend))
+	for i, a := range amend {
+		quoted[i] = repo.ShellArg(a)
+	}
+	return rebase(base, Todo(cs, Edit{After: map[string]string{target: "git " + strings.Join(quoted, " ")}}), ""), nil
+}
+
+// AddTrailer is message with "key: value" added to its trailers, the
+// block of "Key: value" lines that ends it, or as a new block.
+func AddTrailer(message, key, value string) string {
+	msg := strings.TrimRight(message, "\n")
+	line := key + ": " + value
+	paras := strings.Split(msg, "\n\n")
+	last := paras[len(paras)-1]
+	trailers := len(paras) > 1
+	for _, l := range strings.Split(last, "\n") {
+		k, _, ok := strings.Cut(l, ": ")
+		if !ok || k == "" || strings.ContainsAny(k, " \t") {
+			trailers = false
+		}
+		if l == line {
+			return msg + "\n" // already there
+		}
+	}
+	if trailers {
+		return msg + "\n" + line + "\n"
+	}
+	return msg + "\n\n" + line + "\n"
 }
 
 // Autosquash squashes every fixup! and squash! commit above target into
@@ -277,4 +318,23 @@ func Autosquash(ctx context.Context, r Reader, head, target string) (repo.Comman
 		args = append(args, base)
 	}
 	return repo.Command{Args: args}, nil
+}
+
+// RemovePatch takes a patch (a diff from target's parent to target, or
+// part of it, in the file patchFile) out of target: after git picks
+// target, it applies the patch in reverse and amends. With msgFile set,
+// the patch then becomes a commit of its own right after target, with
+// the message in msgFile. The files must stay until the rebase ends: it
+// may stop on a conflict and go on later.
+func RemovePatch(ctx context.Context, r Reader, head, target, patchFile, msgFile string) (repo.Command, error) {
+	cs, base, err := Range(ctx, r, head, target)
+	if err != nil {
+		return repo.Command{}, err
+	}
+	p := repo.ShellArg(patchFile)
+	x := "git apply --reverse --index " + p + " && git commit --amend --no-edit --allow-empty"
+	if msgFile != "" {
+		x += " && git apply --index " + p + " && git commit --file=" + repo.ShellArg(msgFile)
+	}
+	return rebase(base, Todo(cs, Edit{After: map[string]string{target: x}}), ""), nil
 }

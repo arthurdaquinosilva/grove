@@ -204,7 +204,7 @@ func (m Model) fileLines(w int) (out []string, hunkRows, rows []int, hits diffHi
 			for j := range h.Lines {
 				chosen[j] = selected[lineRef{staged, i, j}]
 			}
-			lay := layoutHunk(prepHunk(f.Path, h), w, nw, chosen)
+			lay := layoutHunk(prepHunk(f.Path, h), w, nw, chosen, nil)
 			start := len(out)
 			for j, row := range lay.at {
 				hit := [2]int{-1, -1}
@@ -377,6 +377,10 @@ func applyCmd(patch string, reverse bool) repo.Command {
 }
 
 func (m Model) stageHunk(f git.FileStatus) (Model, tea.Cmd) {
+	if m.diffOpt.IgnoreSpace {
+		m.setNote("the diff ignores whitespace, so its hunks are not git's: ctrl+w shows it all, then stage", true)
+		return m, nil
+	}
 	refs, d := m.hunks()
 	if d == nil || m.hunk >= len(refs) {
 		return m, nil
@@ -397,6 +401,10 @@ func (m Model) stageHunk(f git.FileStatus) (Model, tea.Cmd) {
 // stageLines stages (or unstages) the selected lines: one patch of the
 // chosen lines of each hunk they are in.
 func (m Model) stageLines(f git.FileStatus) (Model, tea.Cmd) {
+	if m.diffOpt.IgnoreSpace {
+		m.setNote("the diff ignores whitespace, so its hunks are not git's: ctrl+w shows it all, then stage", true)
+		return m, nil
+	}
 	refs := m.lineRefs()
 	d := m.diffs[f.Path]
 	if d == nil || len(refs) == 0 {
