@@ -192,7 +192,7 @@ func (m Model) labels(id string, plain bool) string {
 }
 
 // graphCells draws a row of the graph, at most w cells wide. The node is
-// ▶ for the commit HEAD is on.
+// ◉ for the commit HEAD is on.
 func graphCells(r graph.Row, w int, head bool, plain bool, node func(graph.Cell) (string, lipgloss.Color)) string {
 	var b strings.Builder
 	n := len(r.Cells)
@@ -206,7 +206,7 @@ func graphCells(r graph.Row, w int, head bool, plain bool, node func(graph.Cell)
 		col := laneColor(c.Lane)
 		if c.Node {
 			if head {
-				ch = "▶"
+				ch = "◉"
 			}
 			if node != nil {
 				if s, cc := node(c); s != "" {

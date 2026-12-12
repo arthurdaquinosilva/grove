@@ -26,38 +26,38 @@ func TestLayout(t *testing.T) {
 		want    string
 	}{
 		"line": {[]Commit{c("c", "b"), c("b", "a"), c("a")}, `
-■ c
-■ b
-■ a
+● c
+● b
+● a
 `},
 		"merge": {[]Commit{c("m", "a", "b"), c("b", "base"), c("a", "base"), c("base")}, `
-■─╮ m
-│ ■ b
-■ │ a
-■─╯ base
+●─╮ m
+│ ● b
+● │ a
+●─╯ base
 `},
 		"two tips": {[]Commit{c("x", "base"), c("y", "base"), c("base")}, `
-■ x
-│ ■ y
-■─╯ base
+● x
+│ ● y
+●─╯ base
 `},
 		"crossing": {[]Commit{c("m", "a", "z"), c("q", "a"), c("z"), c("a")}, `
-■─╮ m
-│ │ ■ q
-│ ■ │ z
-■───╯ a
+●─╮ m
+│ │ ● q
+│ ● │ z
+●───╯ a
 `},
 		"octopus": {[]Commit{c("m", "a", "b", "c"), c("a"), c("b"), c("c")}, `
-■─┬─╮ m
-■ │ │ a
-  ■ │ b
-    ■ c
+●─┬─╮ m
+● │ │ a
+  ● │ b
+    ● c
 `},
 		"merge into existing lane": {[]Commit{c("t", "b"), c("m", "a", "b"), c("a", "b"), c("b")}, `
-■ t
-├─■ m
-│ ■ a
-■─╯ b
+● t
+├─● m
+│ ● a
+●─╯ b
 `},
 	} {
 		if got := "\n" + draw(tc.commits); got != tc.want {
