@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/arthurdaquinosilva/grove/internal/git"
 	"github.com/arthurdaquinosilva/grove/internal/repo"
 	"github.com/arthurdaquinosilva/tuikit/style"
 	"github.com/arthurdaquinosilva/tuikit/widget"
@@ -145,4 +146,59 @@ func joinInfo(a, b string) string {
 		return a
 	}
 	return a + style.S.Faint.Render(" · ") + b
+}
+
+// fileFilter narrows the Changes list, as lazygit's ctrl+b. Conflicts
+// always show.
+type fileFilter int
+
+const (
+	filterNone fileFilter = iota
+	filterStaged
+	filterUnstaged
+	filterTracked
+	filterUntracked
+)
+
+var fileFilterNames = map[fileFilter]string{filterStaged: "staged", filterUnstaged: "unstaged",
+	filterTracked: "tracked", filterUntracked: "untracked"}
+
+func (ff fileFilter) keeps(f git.FileStatus) bool {
+	switch ff {
+	case filterStaged:
+		return f.HasStaged()
+	case filterUnstaged:
+		return f.HasUnstaged()
+	case filterTracked:
+		return f.Kind != git.Untracked
+	case filterUntracked:
+		return f.Kind == git.Untracked
+	}
+	return true
+}
+
+func (m Model) fileFilterMenu() (Model, tea.Cmd) {
+	set := func(ff fileFilter) step {
+		return func(m Model) (Model, tea.Cmd) {
+			m.fileFilter = ff
+			m.panes[tabChanges].cur = widget.Cursor{}
+			m.panes[tabChanges].scroll = 0
+			m.moves++
+			return m, m.settled()
+		}
+	}
+	item := func(key, label, desc string, ff fileFilter) menuItem {
+		it := menuItem{widget.MenuItem{Key: key, Label: label, Desc: desc}, set(ff)}
+		if m.fileFilter == ff {
+			it.Disabled = "showing these now"
+		}
+		return it
+	}
+	return m.openMenu("Show files",
+		item("s", "Staged only", "files with changes in the index", filterStaged),
+		item("u", "Unstaged only", "files with changes in the work tree, untracked ones too", filterUnstaged),
+		item("t", "Tracked only", "files git already has: no untracked ones", filterTracked),
+		item("n", "Untracked only", "new files git does not have yet", filterUntracked),
+		item("a", "All", "no filter", filterNone),
+	)
 }

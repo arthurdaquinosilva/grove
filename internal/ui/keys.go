@@ -51,6 +51,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "e  o", Desc: "edit, open the file"},
 		{Keys: "y", Desc: "copy the path"},
 		{Keys: "M", Desc: "merge conflict options…"},
+		{Keys: "ctrl+b", Desc: "show only staged, unstaged… files"},
 	}},
 	{Title: "Changes detail", Items: []chrome.Binding{
 		{Keys: "↑↓", Desc: "select a line (or a hunk)"},
@@ -471,6 +472,10 @@ func (m Model) listKey(k string) (tea.Model, tea.Cmd) {
 	case "ctrl+s":
 		if m.tab == tabGraph {
 			return m.filterMenu()
+		}
+	case "ctrl+b":
+		if m.tab == tabChanges {
+			return m.fileFilterMenu()
 		}
 	case "ctrl+p":
 		if m.tab == tabGraph {

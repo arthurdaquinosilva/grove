@@ -149,3 +149,36 @@ func TestDiffOptions(t *testing.T) {
 		t.Fatalf("back to git's defaults: %+v", m.(Model).diffOpt)
 	}
 }
+
+func TestFilterChanges(t *testing.T) {
+	var m tea.Model = demoModel(120, 40)
+	m = press(m, "2")
+	all := len(m.(Model).files())
+	for _, c := range []struct {
+		key  string
+		keep func(git.FileStatus) bool
+	}{
+		{"s", git.FileStatus.HasStaged},
+		{"u", git.FileStatus.HasUnstaged},
+		{"n", func(f git.FileStatus) bool { return f.Kind == git.Untracked }},
+		{"t", func(f git.FileStatus) bool { return f.Kind != git.Untracked }},
+	} {
+		m = press(m, "ctrl+b", c.key)
+		fs := m.(Model).files()
+		if len(fs) == 0 || len(fs) >= all {
+			t.Fatalf("%s kept %d of %d", c.key, len(fs), all)
+		}
+		for _, f := range fs {
+			if !c.keep(f) && !f.Conflicted() {
+				t.Fatalf("%s kept %s", c.key, f.Path)
+			}
+		}
+	}
+	if !strings.Contains(view(m), "▼ tracked") {
+		t.Fatal("the filter is not shown")
+	}
+	m = press(m, "ctrl+b", "a")
+	if len(m.(Model).files()) != all {
+		t.Fatal("a did not show every file")
+	}
+}

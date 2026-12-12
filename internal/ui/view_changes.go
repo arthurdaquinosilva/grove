@@ -22,6 +22,21 @@ const (
 // files are the paths the Changes view lists: conflicts first, then the
 // rest in git's order (by path). Ignored files are left out.
 func (m Model) files() []git.FileStatus {
+	all := m.allFiles()
+	if m.fileFilter == filterNone {
+		return all
+	}
+	var out []git.FileStatus
+	for _, f := range all {
+		if f.Conflicted() || m.fileFilter.keeps(f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// allFiles is every changed path, conflicts first, whatever the filter.
+func (m Model) allFiles() []git.FileStatus {
 	if m.status == nil {
 		return nil
 	}
@@ -78,7 +93,7 @@ func (m Model) viewChanges(w, h int) string {
 // counts are how many paths have staged changes, unstaged changes, and
 // are untracked.
 func (m Model) counts() (staged, unstaged, untracked, conflicts int) {
-	for _, f := range m.files() {
+	for _, f := range m.allFiles() {
 		switch {
 		case f.Kind == git.Untracked:
 			untracked++
@@ -141,7 +156,12 @@ func (m Model) changesTable(w, h int) string {
 		return ""
 	}
 	t := widget.Table{Columns: cols, Rows: len(files), Cell: cell, Cursor: m.panes[tabChanges].cur, Above: above}
-	return t.Render("Changes", "", w, h, !m.panes[tabChanges].focus)
+	info := ""
+	if m.fileFilter != filterNone {
+		info = style.FG(colMod()).Render("▼ ") + style.S.Subtle.Render(fileFilterNames[m.fileFilter])
+		t.Empty = "No file matches the filter: ctrl+b changes it."
+	}
+	return t.Render("Changes", info, w, h, !m.panes[tabChanges].focus)
 }
 
 // diffLinesMax is the most lines the Changes detail lays out: past it,
