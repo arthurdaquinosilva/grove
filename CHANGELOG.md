@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
 ### Changed
 - The graph draws each commit as a dot in its branch's lane, without the lines between them: terminals draw
   lines edge to edge but a dot from the font, smaller, so a line through a dot showed a gap on each side.
@@ -98,7 +100,8 @@ The first version.
   rebase to-do lists name commits by full id and keep each subject to one line, so a commit message cannot add
   steps to a rebase.
 
-[Unreleased]: https://github.com/arthurdaquinosilva/grove/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/arthurdaquinosilva/grove/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.1.0...v0.2.0
