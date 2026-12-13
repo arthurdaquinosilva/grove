@@ -13,6 +13,7 @@ func TestParse(t *testing.T) {
 # a comment
 theme = "light"   # after a value
 tab = 'branches'
+graph = "lines"
 ignore_whitespace = true
 context = 8
 tree = false
@@ -24,7 +25,7 @@ command.1 = "echo one"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Theme != "light" || c.Tab != "branches" || c.IgnoreSpace == nil || !*c.IgnoreSpace || c.Context != 8 ||
+	if c.Theme != "light" || c.Tab != "branches" || c.Graph != "lines" || c.IgnoreSpace == nil || !*c.IgnoreSpace || c.Context != 8 ||
 		c.Tree == nil || *c.Tree || c.Refresh != 5*time.Second || c.NoRefresh {
 		t.Errorf("%+v", c)
 	}
@@ -46,6 +47,7 @@ func TestParseRefuses(t *testing.T) {
 	for _, bad := range []string{
 		`theme = dark`,
 		`tab = "files"`,
+		`graph = "curves"`,
 		`context = 0`,
 		`context = 51`,
 		`tree = yes`,

@@ -28,6 +28,7 @@ import (
 type Config struct {
 	Theme       string
 	Tab         string // graph, changes, branches, reflog, stash or learn
+	Graph       string // dots or lines; "" when unset (dots)
 	IgnoreSpace *bool
 	Context     int           // diff context lines; 0 when unset
 	Tree        *bool         // files as a tree
@@ -54,6 +55,10 @@ const Template = `# grove configuration. Every setting is optional; command-line
 
 # The view grove opens on: graph, changes, branches, reflog, stash, learn.
 # tab = "graph"
+
+# The graph: "dots", each commit a dot in its branch's lane, or "lines",
+# with the lines that join and split the lanes too.
+# graph = "dots"
 
 # Diffs: ignore changes in whitespace (ctrl+w), and the lines of context
 # around each change ({ and }), 1 to 50.
@@ -177,6 +182,10 @@ func (c *Config) set(key, raw string) error {
 	case key == "tab":
 		if c.Tab, err = str(); err == nil && !contains(Tabs, c.Tab) {
 			err = fmt.Errorf("tab: expected one of %s, got %q", strings.Join(Tabs, ", "), c.Tab)
+		}
+	case key == "graph":
+		if c.Graph, err = str(); err == nil && c.Graph != "dots" && c.Graph != "lines" {
+			err = fmt.Errorf(`graph: expected "dots" or "lines", got %q`, c.Graph)
 		}
 	case key == "ignore_whitespace":
 		c.IgnoreSpace, err = boolean()

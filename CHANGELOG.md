@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The graph draws each commit as a dot in its branch's lane, without the lines between them: terminals draw
+  lines edge to edge but a dot from the font, smaller, so a line through a dot showed a gap on each side.
+  `graph = "lines"` in the config file brings the lines back.
+
 ## [0.4.0] - 2026-12-12
 
 ### Added

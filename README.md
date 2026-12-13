@@ -80,6 +80,7 @@ Everything is optional. `grove --init-config` writes a commented `~/.config/grov
 ```toml
 theme = "dark"              # dark, light, colorblind, mono
 tab = "graph"               # the view grove opens on
+graph = "dots"              # or "lines": the lines joining and splitting the lanes too
 ignore_whitespace = false   # diffs: ctrl+w
 context = 3                 # diffs: { }
 tree = false                # changed files as a tree: `

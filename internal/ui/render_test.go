@@ -83,8 +83,12 @@ func view(m tea.Model) string { return ansi.Strip(m.View()) }
 func clock() time.Time { return repo.DemoNow() }
 
 // demoModel is a model that has read the demo repository.
-func demoModel(w, h int) Model {
-	var m tea.Model = New(Options{Version: "test", Source: repo.NewDemo(), Now: clock, Interval: -1, Settle: -1})
+func demoModel(w, h int) Model { return demoModelWith(w, h, Options{}) }
+
+// demoModelWith is demoModel with some of the config file's options.
+func demoModelWith(w, h int, opts Options) Model {
+	opts.Version, opts.Source, opts.Now, opts.Interval, opts.Settle = "test", repo.NewDemo(), clock, -1, -1
+	var m tea.Model = New(opts)
 	m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	m = run(m, m.Init())
 	m = run(m, m.(Model).ensure())
@@ -215,7 +219,7 @@ func TestRowClick(t *testing.T) {
 func TestGraphDetailShowsTheObject(t *testing.T) {
 	style.Set("mono")
 	defer style.Set("dark")
-	frame := press(demoModel(160, 48), "1", "down", "down", "down", "down", "down", "down", "down", "down").View()
+	frame := press(demoModelWith(160, 48, Options{Lines: true}), "1", "down", "down", "down", "down", "down", "down", "down", "down").View()
 	for _, want := range []string{"Merge branch 'feature/auth'", "The commit object", "tree", "parent", "A merge: 2 parents", "Tree ", "README.md", "(first parent)", "├─╮"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("graph lacks %q:\n%s", want, frame)
