@@ -73,6 +73,9 @@ func (m Model) planGraph(nodes []plan.Node, w int) []string {
 	var out []string
 	for i, r := range rows {
 		n := nodes[i]
+		if !m.lines {
+			r = dotted(r)
+		}
 		if r.Above != nil {
 			out = append(out, graphCells(r.Above, gw, false, false, nil))
 		}

@@ -72,6 +72,7 @@ type Options struct {
 	// unset), files as a tree, the diff options, and the ! menu.
 	Tab      int
 	Tree     bool
+	Lines    bool // the graph with its lines, not the dots alone
 	DiffOpt  repo.DiffOptions
 	Commands []config.Command
 }
@@ -159,6 +160,7 @@ type Model struct {
 	base         string                 // the commit marked with B: a rebase replays only the commits above it
 	irebase      *irebase               // the interactive rebase being planned (i)
 	commands     []config.Command       // the config file's own commands, in the ! menu
+	lines        bool                   // draw the graph's lines, not the dots alone (graph = "lines")
 	patch        *customPatch           // lines picked from a commit (space in its diff), for ctrl+p
 	diffOpt      repo.DiffOptions       // whitespace and context (ctrl+w, { })
 	fileFilter   fileFilter             // which changed files the Changes list shows (ctrl+b)
@@ -199,7 +201,7 @@ func New(opts Options) Model {
 	if opts.Tab > 0 && opts.Tab < int(numTabs) {
 		m.tab = tab(opts.Tab)
 	}
-	m.tree, m.diffOpt, m.commands = opts.Tree, opts.DiffOpt, opts.Commands
+	m.tree, m.diffOpt, m.commands, m.lines = opts.Tree, opts.DiffOpt, opts.Commands, opts.Lines
 	return m
 }
 
@@ -351,7 +353,7 @@ func (m *Model) apply(r repoMsg) {
 		gc[i] = graph.Commit{ID: c.ID, Parents: c.Parents}
 	}
 	m.rows = graph.Layout(gc)
-	m.glines, m.lineOf = graphLines(m.rows)
+	m.glines, m.lineOf = graphLines(m.rows, m.lines)
 	m.refsAt = map[string][]git.Ref{}
 	for _, ref := range r.refs {
 		if ref.Kind != git.Other && !strings.HasSuffix(ref.Name, "/HEAD") {

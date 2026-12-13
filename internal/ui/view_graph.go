@@ -33,21 +33,42 @@ type gline struct {
 	own    bool
 }
 
-// graphLines lists the lines of the graph and, for each commit, its own.
-func graphLines(rows []graph.Row) ([]gline, []int) {
-	lines := make([]gline, 0, len(rows))
-	lineOf := make([]int, len(rows))
-	for i, r := range rows {
-		if r.Above != nil {
-			lines = append(lines, gline{commit: i, cells: r.Above})
-		}
-		lineOf[i] = len(lines)
-		lines = append(lines, gline{commit: i, cells: r.Cells, own: true})
-		if r.Below != nil {
-			lines = append(lines, gline{commit: i, cells: r.Below})
+// dotted is a row drawn as dots alone: the commit's dot in its lane, and
+// none of the lines between commits. The terminal draws box-drawing lines
+// edge to edge but a dot from the font, smaller, so a dot on a line shows
+// a gap above and below it; dots alone have nothing to meet.
+func dotted(r graph.Row) graph.Row {
+	cells := make([]graph.Cell, len(r.Cells))
+	for i, c := range r.Cells {
+		if c.Node {
+			cells[i] = c
+		} else {
+			cells[i] = graph.Cell{Lane: -1}
 		}
 	}
-	return lines, lineOf
+	r.Above, r.Cells, r.Below = nil, cells, nil
+	return r
+}
+
+// graphLines lists the lines of the graph and, for each commit, its own;
+// with lines false, the dots alone.
+func graphLines(rows []graph.Row, lines bool) ([]gline, []int) {
+	out := make([]gline, 0, len(rows))
+	lineOf := make([]int, len(rows))
+	for i, r := range rows {
+		if !lines {
+			r = dotted(r)
+		}
+		if r.Above != nil {
+			out = append(out, gline{commit: i, cells: r.Above})
+		}
+		lineOf[i] = len(out)
+		out = append(out, gline{commit: i, cells: r.Cells, own: true})
+		if r.Below != nil {
+			out = append(out, gline{commit: i, cells: r.Below})
+		}
+	}
+	return out, lineOf
 }
 
 // graphCursor is the Graph list's cursor in lines: the selected commit's
