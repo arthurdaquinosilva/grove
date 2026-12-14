@@ -28,7 +28,7 @@ import (
 type Config struct {
 	Theme       string
 	Tab         string // graph, changes, branches, reflog, stash or learn
-	Graph       string // dots or lines; "" when unset (dots)
+	Graph       string // lines or dots; "" when unset (lines)
 	IgnoreSpace *bool
 	Context     int           // diff context lines; 0 when unset
 	Tree        *bool         // files as a tree
@@ -56,9 +56,9 @@ const Template = `# grove configuration. Every setting is optional; command-line
 # The view grove opens on: graph, changes, branches, reflog, stash, learn.
 # tab = "graph"
 
-# The graph: "dots", each commit a dot in its branch's lane, or "lines",
-# with the lines that join and split the lanes too.
-# graph = "dots"
+# The graph: "lines", with the lines that join and split the lanes, or
+# "dots", each commit a dot in its branch's lane and nothing else.
+# graph = "lines"
 
 # Diffs: ignore changes in whitespace (ctrl+w), and the lines of context
 # around each change ({ and }), 1 to 50.

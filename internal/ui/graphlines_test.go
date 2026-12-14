@@ -13,7 +13,7 @@ import (
 // The selection steps through every commit, never onto a line joining
 // lanes, and stays in view in a short window, down and back up.
 func TestGraphLinesSelection(t *testing.T) {
-	m := press(demoModelWith(120, 20, Options{Lines: true}), "1").(Model)
+	m := press(demoModelWith(120, 20, Options{}), "1").(Model)
 	if len(m.glines) <= len(m.commits) {
 		t.Fatalf("the demo graph has no lines joining lanes: %d lines, %d commits", len(m.glines), len(m.commits))
 	}
@@ -47,7 +47,7 @@ func TestGraphLinesSelection(t *testing.T) {
 // A click on a line joining lanes selects nothing; on a commit's line,
 // that commit.
 func TestGraphLinesClick(t *testing.T) {
-	m := press(demoModelWith(160, 40, Options{Lines: true}), "1").(Model)
+	m := press(demoModelWith(160, 40, Options{}), "1").(Model)
 	first, _, _ := m.tableGeometry()
 	join, own := -1, -1
 	for l, gl := range m.glines {
@@ -75,7 +75,7 @@ func TestGraphLinesClick(t *testing.T) {
 
 // The Graph's "1–10 of 18" counts commits, not lines.
 func TestGraphCountsCommits(t *testing.T) {
-	m := press(demoModelWith(120, 20, Options{Lines: true}), "1").(Model)
+	m := press(demoModelWith(120, 20, Options{}), "1").(Model)
 	for i := range m.commits {
 		c := m.graphCursor(m.panes[tabGraph].cur)
 		last := min(len(m.glines), c.Offset+m.listRows()) - 1
@@ -99,10 +99,10 @@ func TestGraphCountsCommits(t *testing.T) {
 	}
 }
 
-// By default the graph is dots alone: a line per commit, each dot in its
-// lane, and no line drawn anywhere in the graph column.
+// With graph = "dots" the graph is dots alone: a line per commit, each dot
+// in its lane, and no line drawn anywhere in the graph column.
 func TestGraphDots(t *testing.T) {
-	m := press(demoModel(120, 40), "1").(Model)
+	m := press(demoModelWith(120, 40, Options{Dots: true}), "1").(Model)
 	if len(m.glines) != len(m.commits) {
 		t.Fatalf("%d lines for %d commits", len(m.glines), len(m.commits))
 	}

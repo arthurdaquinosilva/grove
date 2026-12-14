@@ -223,7 +223,7 @@ func TestRowClick(t *testing.T) {
 func TestGraphDetailShowsTheObject(t *testing.T) {
 	style.Set("mono")
 	defer style.Set("dark")
-	frame := press(demoModelWith(160, 48, Options{Lines: true}), "1", "down", "down", "down", "down", "down", "down", "down", "down").View()
+	frame := press(demoModelWith(160, 48, Options{}), "1", "down", "down", "down", "down", "down", "down", "down", "down").View()
 	for _, want := range []string{"Merge branch 'feature/auth'", "The commit object", "tree", "parent", "A merge: 2 parents", "Tree ", "README.md", "(first parent)", "├─╮"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("graph lacks %q:\n%s", want, frame)

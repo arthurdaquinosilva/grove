@@ -8,8 +8,7 @@ import (
 // In the dots graph, selecting a commit dims those unrelated to it: not
 // what it builds on, and not built on it. With lines, nothing is dimmed.
 func TestRelatedCommits(t *testing.T) {
-	m := demoModel(160, 40)
-	m = press(m, "1").(Model)
+	m := press(demoModelWith(160, 40, Options{Dots: true}), "1").(Model)
 	for i, c := range m.commits {
 		if strings.HasPrefix(c.Subject, "Hash passwords") {
 			m.panes[tabGraph].cur.Pos = i
