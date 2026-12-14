@@ -224,6 +224,8 @@ type planView struct {
 	run     []repo.Command // what enter runs; none for a preview only
 	note    string         // what to say once it ran
 	base    string         // a rebase's marked base (B)
+	noff    bool           // a merge with --no-ff
+	pull    bool           // a pull's merge or rebase
 }
 
 type planMsg struct {
@@ -237,6 +239,9 @@ func (m Model) loadPlan(op plan.Op, t plan.Target) tea.Cmd {
 	in := plan.Input{Head: m.info.Head, Branch: m.info.Branch, Refs: m.allRefs(), Target: t, Git: m.info.Git}
 	if m.plan != nil && op == plan.Rebase {
 		in.Base = m.plan.base
+	}
+	if m.plan != nil {
+		in.NoFF, in.Pull = m.plan.noff, m.plan.pull
 	}
 	if m.plan != nil {
 		for _, c := range m.plan.run {

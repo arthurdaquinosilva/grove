@@ -107,6 +107,7 @@ var screens = []struct{ name, keys string }{
 	{"blame", "1 down down enter b down"},
 	{"blame-history", "1 down down enter b down L"},
 	{"blame-changes", "2 b"},
+	{"merge-preview", "3 down down M m"},
 	{"changes", "2"},
 	{"changes-hunks", "2 enter down"},
 	{"changes-untracked", "2 end"},

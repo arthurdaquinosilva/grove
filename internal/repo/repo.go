@@ -106,6 +106,11 @@ type Source interface {
 	// Pick works out what cherry-picking commit onto onto would give,
 	// without touching the work tree or index (it may write objects).
 	Pick(ctx context.Context, onto, commit string) (Pick, error)
+	// Merge works out what merging theirs into ours would give, in the
+	// object store alone: the files that would conflict.
+	Merge(ctx context.Context, ours, theirs string) (Pick, error)
+	// Config is a git config value, "" when unset.
+	Config(ctx context.Context, key string) (string, error)
 
 	// Abbrev is the shortest unambiguous abbreviation of id, at least as
 	// long as git's usual one here: safe to put in a command.

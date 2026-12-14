@@ -109,7 +109,70 @@ func (m Model) pull() (Model, tea.Cmd) {
 		m.setNote(m.info.Branch+" has no upstream to pull from: set one in Branches (u)", true)
 		return m, nil
 	}
-	return m.run("pulled "+repo.Clean(r.Upstream), gitCmd("pull", "--no-edit"))
+	up := m.refNamed(git.Remote, r.Upstream)
+	if st := m.status; up == nil || st == nil || !st.HasAB || st.Ahead == 0 || st.Behind == 0 {
+		// Nothing to pull yet, or a fast-forward: nothing is rewritten
+		// and no merge commit is made, so there is nothing to preview.
+		return m.run("pulled "+repo.Clean(r.Upstream), gitCmd("pull", "--no-edit"))
+	}
+	// Diverged: git pull merges, or rebases (pull.rebase), or refuses
+	// (pull.ff=only). Read which, then preview it.
+	m.plan = &planView{op: plan.Merge, loading: true, pull: true, note: "pulled " + repo.Clean(r.Upstream),
+		run: []repo.Command{gitCmd("pull", "--no-edit")}}
+	src, branch, t := m.src, m.info.Branch, plan.Target{Name: up.Short, Commit: up.Commit}
+	return m, func() tea.Msg {
+		c, cancel := ctx()
+		defer cancel()
+		msg := pullModeMsg{target: t}
+		rebase, err := src.Config(c, "branch."+branch+".rebase")
+		if err == nil && rebase == "" {
+			rebase, err = src.Config(c, "pull.rebase")
+		}
+		msg.rebase, msg.err = rebase != "" && rebase != "false", err
+		if !msg.rebase && msg.err == nil {
+			ff, err := src.Config(c, "pull.ff")
+			msg.ffOnly, msg.err = ff == "only", err
+		}
+		return msg
+	}
+}
+
+// refNamed is the ref of kind k whose short name is short, or nil.
+func (m Model) refNamed(k git.RefKind, short string) *git.Ref {
+	for i := range m.refs {
+		if m.refs[i].Kind == k && m.refs[i].Short == short {
+			return &m.refs[i]
+		}
+	}
+	return nil
+}
+
+// pullModeMsg says how git pull would join a diverged branch.
+type pullModeMsg struct {
+	target         plan.Target
+	rebase, ffOnly bool
+	err            error
+}
+
+func (m Model) applyPullMode(msg pullModeMsg) (Model, tea.Cmd) {
+	if m.plan == nil || !m.plan.pull || !m.plan.loading {
+		return m, nil
+	}
+	switch {
+	case msg.err != nil:
+		m.plan.err, m.plan.loading = msg.err, false
+		return m, nil
+	case msg.ffOnly:
+		m.plan = nil
+		m.setNote("pull.ff is only, and "+m.info.Branch+" and "+repo.Clean(msg.target.Name)+" have diverged: git pull would refuse. Rebase onto it, or merge it, in Branches", true)
+		return m, nil
+	case msg.rebase:
+		m.plan.op = plan.Rebase
+		m.plan.run = []repo.Command{gitCmd("pull", "--rebase")}
+	default:
+		m.plan.run = []repo.Command{gitCmd("pull", "--no-rebase", "--no-edit")}
+	}
+	return m, m.loadPlan(m.plan.op, msg.target)
 }
 
 func (m Model) fetch(remote string) (Model, tea.Cmd) {

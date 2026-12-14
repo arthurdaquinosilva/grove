@@ -322,6 +322,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case baseMsg:
 		return m.applyBase(msg)
+	case pullModeMsg:
+		return m.applyPullMode(msg)
 	case planMsg:
 		if m.plan != nil && m.plan.op == msg.op {
 			m.plan.p, m.plan.err, m.plan.loading = msg.p, msg.err, false

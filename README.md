@@ -104,9 +104,10 @@ command.l = "git log --stat -1 {commit}"
 ## What will this do?
 
 Before anything that rewrites history or throws commits away (a rebase onto a branch, `reset --hard`, a
-cherry-pick, a force push, an undo that moves a branch back), grove draws the graph before and after, lists the
-commits that would be created and those no branch would reach any more, and warns about what could go wrong, such
-as uncommitted changes that `reset --hard` would destroy. `enter` runs it; `esc` goes back. Smaller rewrites
+cherry-pick, a force push, an undo that moves a branch back), and before a merge or a pull of a branch that has
+diverged, grove draws the graph before and after, lists the commits that would be created and those no branch would
+reach any more, and warns about what could go wrong, such as uncommitted changes that `reset --hard` would destroy,
+or the files a merge would conflict on (worked out in advance with `git merge-tree`, from git 2.38). `enter` runs it; `esc` goes back. Smaller rewrites
 (squash, drop, reword) ask first, and everything grove ran is in the command log (`@`), with what git said.
 
 ![What would git rebase do?](docs/rebase.svg)

@@ -540,3 +540,50 @@ func TestDiffOptions(t *testing.T) {
 		t.Fatalf("-U1: %d hunks", len(d.Hunks))
 	}
 }
+
+// Merge names the files merging would conflict on, without touching the
+// work tree or index; Config reads a value, "" when unset.
+func TestMergeAndConfig(t *testing.T) {
+	dir := t.TempDir()
+	run(t, dir, "init", "-q")
+	run(t, dir, "symbolic-ref", "HEAD", "refs/heads/main")
+	write(t, dir, "f.txt", "one\n")
+	run(t, dir, "add", ".")
+	run(t, dir, "commit", "-q", "-m", "base")
+	run(t, dir, "checkout", "-q", "-b", "other")
+	write(t, dir, "f.txt", "theirs\n")
+	write(t, dir, "h.txt", "theirs only\n")
+	run(t, dir, "add", ".")
+	run(t, dir, "commit", "-q", "-m", "theirs")
+	run(t, dir, "checkout", "-q", "-b", "side", "main")
+	write(t, dir, "g.txt", "side\n")
+	run(t, dir, "add", ".")
+	run(t, dir, "commit", "-q", "-m", "side")
+	run(t, dir, "checkout", "-q", "main")
+	write(t, dir, "f.txt", "ours\n")
+	run(t, dir, "commit", "-q", "-am", "ours")
+	run(t, dir, "config", "pull.rebase", "true")
+	g, _, _ := Open(dir)
+	ctx := context.Background()
+	if v, err := g.Config(ctx, "pull.rebase"); err != nil || v != "true" {
+		t.Errorf("pull.rebase: %q %v", v, err)
+	}
+	if v, err := g.Config(ctx, "grove.unset"); err != nil || v != "" {
+		t.Errorf("an unset key: %q %v", v, err)
+	}
+	if v, _ := git.ParseVersion(run(t, dir, "version")); git.Older(v, [3]int{2, 38, 0}) {
+		if _, err := g.Merge(ctx, "main", "other"); err == nil {
+			t.Error("git before 2.38 cannot merge in advance: Merge should say so")
+		}
+		t.Skip("git merge-tree --write-tree needs 2.38")
+	}
+	if p, err := g.Merge(ctx, "main", "other"); err != nil || len(p.Conflicts) != 1 || p.Conflicts[0] != "f.txt" {
+		t.Errorf("conflicting merge: %+v %v", p, err)
+	}
+	if p, err := g.Merge(ctx, "main", "side"); err != nil || len(p.Conflicts) != 0 || p.Empty {
+		t.Errorf("clean merge: %+v %v", p, err)
+	}
+	if st, _ := g.Status(ctx); len(st.Files) != 0 {
+		t.Errorf("Merge touched the work tree or index: %+v", st.Files)
+	}
+}

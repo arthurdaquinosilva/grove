@@ -94,8 +94,11 @@ those files, show its diff.
 Into the detail, and back.
 .TP
 .B P p f
-Push (offering a previewed force push when the remote has moved on), pull,
-fetch.
+Push (offering a previewed force push when the remote has moved on), pull
+(previewed when the branch and its upstream have diverged: a merge, or a
+rebase under
+.BR pull.rebase ,
+with the files it would conflict on), fetch.
 .TP
 .B z Z
 Undo and redo, by moving HEAD back and forth through the reflog.

@@ -717,3 +717,31 @@ func (g *Git) LineLog(ctx context.Context, rev, path string, n int) ([]git.LineC
 	}
 	return git.ParseLineLog(out), nil
 }
+
+// Merge implements Source with `git merge-tree --write-tree` (git 2.38),
+// the merge git merge would do, computed in the object store alone. It
+// writes the result's tree objects, which gc removes.
+func (g *Git) Merge(ctx context.Context, ours, theirs string) (Pick, error) {
+	out, err := g.r.Run(ctx, nil, "merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", ours, theirs)
+	if err != nil && exitCode(err) != 1 { // 1 means conflicts
+		return Pick{}, err
+	}
+	tree, conflicts := git.ParseMergeTree(out)
+	if tree == "" {
+		return Pick{}, fmt.Errorf("git merge-tree printed no tree")
+	}
+	if len(conflicts) > 0 {
+		return Pick{Conflicts: conflicts}, nil
+	}
+	oursTree, err := g.r.Line(ctx, "rev-parse", ours+"^{tree}")
+	return Pick{Empty: tree == oursTree}, err
+}
+
+// Config implements Source.
+func (g *Git) Config(ctx context.Context, key string) (string, error) {
+	s, err := g.r.Line(ctx, "config", "--get", key)
+	if err != nil && exitCode(err) == 1 { // unset
+		return "", nil
+	}
+	return s, err
+}

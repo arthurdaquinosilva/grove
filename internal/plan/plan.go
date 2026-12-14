@@ -25,10 +25,11 @@ const (
 	Rebase               // git rebase <target>
 	CherryPick           // git cherry-pick <target>
 	ForcePush            // git push --force-with-lease, to the branch's upstream
+	Merge                // git merge <target> (--no-ff with Input.NoFF)
 )
 
 func (o Op) String() string {
-	return [...]string{"reset --hard", "rebase", "cherry-pick", "force-push"}[o]
+	return [...]string{"reset --hard", "rebase", "cherry-pick", "force-push", "merge"}[o]
 }
 
 // Target is what the command is given: a ref or a commit.
@@ -50,6 +51,10 @@ type Input struct {
 	// Base, for a rebase, is the commit marked as its base: only the
 	// commits above it are replayed, as git rebase --onto <target> <base>.
 	Base string
+	// NoFF, for a merge, always makes a merge commit (git merge --no-ff).
+	NoFF bool
+	// Pull, for a merge, says the target is the upstream a pull merges.
+	Pull bool
 	// Git is the git command's version, zero when unknown: before 2.26,
 	// rebase --onto copies every commit, even one already in place.
 	Git [3]int
@@ -121,6 +126,19 @@ func Make(ctx context.Context, src repo.Source, op Op, in Input) (Plan, error) {
 		err = p.cherryPick(ctx, src, in)
 	case ForcePush:
 		err = p.forcePush(ctx, src, in)
+	case Merge:
+		err = p.merge(ctx, src, in)
+	}
+	// A pull is one of these after a fetch: say so, and name the command
+	// with its choice spelled out (git 2.33 and later refuse to guess).
+	if in.Pull && err == nil {
+		switch op {
+		case Merge:
+			p.Command = "git pull --no-rebase --no-edit"
+		case Rebase:
+			p.Title = fmt.Sprintf("Pull %s into %s, rebasing", in.Target.Name, in.where())
+			p.Command = "git pull --rebase"
+		}
 	}
 	return p, err
 }
@@ -766,4 +784,69 @@ func shellArg(s string) string {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func (p *Plan) merge(ctx context.Context, src repo.Source, in Input) error {
+	t := in.Target
+	who := in.where()
+	p.Title = fmt.Sprintf("Merge %s into %s", t.Name, who)
+	p.Command = "git merge --no-edit " + shellArg(t.Name)
+	if in.NoFF {
+		p.Command = "git merge --no-ff --no-edit " + shellArg(t.Name)
+	}
+	if in.Pull {
+		p.Title = fmt.Sprintf("Pull %s into %s", t.Name, who)
+	}
+	base, err := src.MergeBase(ctx, in.Head, t.Commit)
+	if err != nil {
+		return err
+	}
+	refs := labels(in.Refs)
+	if p.Before, err = graph(ctx, src, []string{in.Head, t.Commit}, base, refs, in.Head); err != nil {
+		return err
+	}
+	switch {
+	case base == t.Commit:
+		p.Noop = true
+		p.After = clone(p.Before)
+		p.Summary = []string{fmt.Sprintf("%s already has every commit of %s: git says \"Already up to date\" and changes nothing.", who, t.Name)}
+		return nil
+	case base == in.Head && !in.NoFF:
+		// Fast-forward: the branch moves up to the target; no commit.
+		p.After = clone(p.Before)
+		move(p.After, in.Branch, t.Commit, true)
+		p.Summary = []string{
+			fmt.Sprintf("%s is behind %s and has nothing of its own: git fast-forwards, moving %s up to %s. No new commit; nothing is rewritten.", who, t.Name, who, git.Short(t.Commit)),
+			"git merge --no-ff would record a merge commit even so, to keep the branch visible in the history.",
+		}
+		if in.Dirty > 0 {
+			p.Warn = append(p.Warn, fmt.Sprintf("Uncommitted changes in %s: git stops if the commits it moves over touch the same files.", files(in.Dirty)))
+		}
+		return nil
+	}
+	res, err := src.Merge(ctx, in.Head, t.Commit)
+	switch {
+	case err != nil:
+		p.Warn = append(p.Warn, "This git cannot work out a merge in advance (git merge-tree --write-tree needs 2.38): it may stop with conflicts.")
+	case len(res.Conflicts) > 0:
+		p.Warn = append(p.Warn, fmt.Sprintf("git would stop with conflicts in %s: both sides changed the same lines. You would edit them (Changes shows each conflict), git add, and commit; or abort with m.",
+			list(res.Conflicts, 3)))
+	}
+	n := Node{Commit: git.Commit{Subject: "Merge " + t.Name + " into " + who, Author: "you"}, New: true}
+	n.ID, n.Parents = NewID(1), []string{in.Head, t.Commit}
+	p.Created = 1
+	p.After = append([]Node{n}, clone(p.Before)...)
+	move(p.After, in.Branch, n.ID, true)
+	p.Summary = []string{
+		fmt.Sprintf("Both %s and %s have commits the other lacks: git makes a merge commit with two parents, %s's last commit and %s's, holding both sides' changes.",
+			who, t.Name, who, t.Name),
+		"Nothing is rewritten: every commit keeps its id, and " + t.Name + " stays where it is.",
+	}
+	if in.Pull {
+		p.Summary = append(p.Summary, "This is what grove last fetched: git pull fetches first, and merges anything newer too.")
+	}
+	if in.Dirty > 0 {
+		p.Warn = append(p.Warn, fmt.Sprintf("Uncommitted changes in %s: git stops if the merge touches the same files.", files(in.Dirty)))
+	}
+	return nil
 }
