@@ -4,11 +4,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 PREFIX  ?= /usr/local
 MANDIR  ?= $(PREFIX)/share/man/man1
 
-# tuikit is a private module: fetch it from GitHub with your git
-# credentials rather than the public module proxy.
-export GOPRIVATE ?= github.com/arthurdaquinosilva/*
-
-.PHONY: build run check test lint frames live-frames screenshots fuzz verify test-git-versions dist install
+.PHONY: build run check test lint frames live-frames screenshots fuzz verify test-git-versions dist formula install
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/grove
@@ -38,9 +34,17 @@ dist: ## release binaries: static Linux and macOS, amd64 and arm64
 	cd dist && shasum -a 256 $(BINARY)-* > SHA256SUMS
 	@ls -lh dist
 
+formula: ## the Homebrew formula for VERSION, from dist/SHA256SUMS (run make dist from the tag first)
+	@v=$$(echo $(VERSION) | sed 's/^v//'); case "$$v" in *-*|*dirty*) echo "make formula wants a tagged VERSION, not $$v" >&2; exit 1;; esac; \
+	sum() { awk -v f=$(BINARY)-$$1 '$$2 == f { print $$1 }' dist/SHA256SUMS; }; \
+	for p in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64; do [ -n "$$(sum $$p)" ] || { echo "dist/SHA256SUMS lacks $$p" >&2; exit 1; }; done; \
+	sed -e "s/@VERSION@/$$v/g" -e "s/@darwin-arm64@/$$(sum darwin-arm64)/" -e "s/@darwin-amd64@/$$(sum darwin-amd64)/" \
+		-e "s/@linux-arm64@/$$(sum linux-arm64)/" -e "s/@linux-amd64@/$$(sum linux-amd64)/" \
+		-e "s/@man@/$$(shasum -a 256 docs/grove.1 | cut -d' ' -f1)/" packaging/grove.rb.in
+
 # install never builds as root: under sudo, go may not be on the PATH
-# (Homebrew puts it in /opt/homebrew/bin) and root cannot fetch the
-# private tuikit with your credentials. Build with make first, as yourself.
+# (Homebrew puts it in /opt/homebrew/bin), and a build as root would leave
+# root-owned files in your module cache. Build with make first, as yourself.
 install: ## install the binary and man page under $(PREFIX): make, then sudo make install
 	@if [ "$$(id -u)" != 0 ]; then $(MAKE) --no-print-directory build; \
 	elif [ ! -x bin/$(BINARY) ]; then \

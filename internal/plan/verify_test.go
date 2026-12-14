@@ -26,10 +26,14 @@ type sandbox struct {
 	dir string
 }
 
-func (s sandbox) git(args ...string) (string, error) {
+func (s sandbox) git(args ...string) (string, error) { return s.gitEnv(nil, args...) }
+
+// gitEnv is git with more environment variables.
+func (s sandbox) gitEnv(env []string, args ...string) (string, error) {
 	cmd := exec.Command("git", append([]string{"-C", s.dir}, args...)...)
 	cmd.Env = append(cmd.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t",
 		"GIT_COMMITTER_EMAIL=t@t", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_EDITOR=true")
+	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
@@ -156,7 +160,7 @@ func input(t *testing.T, s sandbox, target string) (*repo.Git, Input) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := Input{Head: info.Head, Branch: info.Branch, Refs: refs}
+	in := Input{Head: info.Head, Branch: info.Branch, Refs: refs, Git: info.Git}
 	if target != "" {
 		in.Target = Target{Name: target, Commit: s.must("rev-parse", target+"^{commit}")}
 	}
@@ -215,7 +219,10 @@ func TestPreviewsMatchGit(t *testing.T) {
 				if in.Base != "" {
 					args = []string{"rebase", "--onto", target, in.Base}
 				}
-				if out, err := s.git(args...); err != nil {
+				// A later committer date gives every copy a new id: a copy
+				// made within the second of its original would otherwise
+				// have the same id, hiding whether git copied it at all.
+				if out, err := s.gitEnv([]string{"GIT_COMMITTER_DATE=2090-01-01T00:00:00+0000"}, args...); err != nil {
 					s.git("rebase", "--abort")
 					t.Fatalf("%s: rebase failed, though replays cannot conflict: %s", name, out)
 				}

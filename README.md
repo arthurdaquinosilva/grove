@@ -17,14 +17,21 @@ make check            # gofmt, vet, tests
 make install          # the binary and man page, under /usr/local (PREFIX=…)
 ```
 
-### Installing on a new machine
+### Installing
 
-1. Go 1.21 or newer (`brew install go`); it downloads the exact toolchain grove asks for by itself.
-2. Access to [tuikit](https://github.com/arthurdaquinosilva/tuikit), which is private: `go` fetches it with git over
-   HTTPS. If you reach GitHub over SSH, have git use SSH for it:
-   `git config --global url."git@github.com:".insteadOf "https://github.com/"`.
-   (`gh auth setup-git` is the HTTPS alternative.)
-3. Build as yourself, then install with sudo, which only copies files:
+With Homebrew, on macOS or Linux:
+
+```sh
+brew tap arthurdaquinosilva/tap
+brew trust arthurdaquinosilva/tap      # Homebrew 7 asks before loading a third-party tap
+brew install grove                     # brew upgrade grove for new releases
+```
+
+Or download a binary from the [releases](https://github.com/arthurdaquinosilva/grove/releases) (static, for macOS
+and Linux on Intel and ARM; `SHA256SUMS` lists their checksums).
+
+From source: Go 1.21 or newer (`brew install go`), which downloads the exact toolchain grove asks for by itself.
+Build as yourself, then install with sudo, which only copies files:
 
 ```sh
 make && sudo make install          # /usr/local/bin/grove and its man page
@@ -123,5 +130,3 @@ grove needs git 2.23 or newer, and uses newer features when it finds them (ahead
 
 It reloads by itself when HEAD, a ref, the reflog or the index changes, and reads the newest 3000 commits, which
 takes well under a second even in git's own history.
-
-tuikit is a private module for now: you need read access to it (the Makefile sets `GOPRIVATE`).

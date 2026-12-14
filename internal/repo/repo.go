@@ -26,6 +26,7 @@ type Info struct {
 	State   string // an operation in progress: "rebasing", "merging"…, or ""
 	Shallow bool   // history was cut by a shallow clone
 	Abbrev  int    // how many characters git abbreviates ids to here
+	Git     [3]int // the git command's version; zero when unknown (the Demo)
 }
 
 // ErrNotRepo means dir is not inside a git work tree.

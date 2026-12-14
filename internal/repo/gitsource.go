@@ -23,6 +23,8 @@ type Git struct {
 
 	once  sync.Once
 	oldAB bool // this git lacks %(ahead-behind:…)
+
+	version [3]int // git's, zero when `git version` could not be read
 }
 
 // OldGitError says the installed git is too old for grove.
@@ -40,12 +42,16 @@ func Open(dir string) (*Git, Info, error) { return OpenTraced(dir, nil) }
 func OpenTraced(dir string, trace func(git.Call)) (*Git, Info, error) {
 	ctx := context.Background()
 	r := git.Runner{Dir: dir, Trace: trace}
+	var version [3]int
 	if line, err := r.Line(ctx, "version"); err != nil {
 		if errors.Is(err, git.ErrNotFound) {
 			return nil, Info{}, err
 		}
-	} else if v, ok := git.ParseVersion(line); ok && git.Older(v, git.MinVersion) {
-		return nil, Info{}, &OldGitError{Have: v, Need: git.MinVersion}
+	} else if v, ok := git.ParseVersion(line); ok {
+		if git.Older(v, git.MinVersion) {
+			return nil, Info{}, &OldGitError{Have: v, Need: git.MinVersion}
+		}
+		version = v
 	}
 	out, err := r.Run(ctx, nil, "rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir")
 	if err != nil {
@@ -66,7 +72,7 @@ func OpenTraced(dir string, trace func(git.Call)) (*Git, Info, error) {
 			common = abs
 		}
 	}
-	g := &Git{r: git.Runner{Dir: lines[0], Trace: trace}, gitDir: lines[1], commonDir: common}
+	g := &Git{r: git.Runner{Dir: lines[0], Trace: trace}, gitDir: lines[1], commonDir: common, version: version}
 	info, err := g.Info(ctx)
 	return g, info, err
 }
@@ -74,7 +80,7 @@ func OpenTraced(dir string, trace func(git.Call)) (*Git, Info, error) {
 // Info implements Source.
 func (g *Git) Info(ctx context.Context) (Info, error) {
 	root := g.r.Dir
-	info := Info{Root: root, GitDir: g.gitDir, Name: Clean(filepath.Base(root))}
+	info := Info{Root: root, GitDir: g.gitDir, Name: Clean(filepath.Base(root)), Git: g.version}
 	info.Branch, _ = g.r.Line(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
 	info.Head, _ = g.r.Line(ctx, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	if !git.IsID(info.Head) {
