@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-14
+
 ### Added
 - A conflict shows its base, what both sides started from, beside ours and theirs (in columns when there is room),
   even with git's default `merge.conflictStyle`, which leaves it out of the file: grove works it out from the index
@@ -128,7 +130,8 @@ The first version.
   rebase to-do lists name commits by full id and keep each subject to one line, so a commit message cannot add
   steps to a rebase.
 
-[Unreleased]: https://github.com/arthurdaquinosilva/grove/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/arthurdaquinosilva/grove/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/arthurdaquinosilva/grove/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.3.0...v0.4.0
