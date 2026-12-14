@@ -50,6 +50,16 @@ type Input struct {
 	// Base, for a rebase, is the commit marked as its base: only the
 	// commits above it are replayed, as git rebase --onto <target> <base>.
 	Base string
+	// Git is the git command's version, zero when unknown: before 2.26,
+	// rebase --onto copies every commit, even one already in place.
+	Git [3]int
+}
+
+// copiesAll reports whether this git's rebase --onto copies a commit whose
+// parent is already where the copies go (git before 2.26, whose rebase
+// applied patches by default) instead of moving over it.
+func (in Input) copiesAll() bool {
+	return in.Git != [3]int{} && git.Older(in.Git, [3]int{2, 26, 0})
 }
 
 // Node is one commit of a before or after graph.
@@ -325,7 +335,7 @@ func (p *Plan) rebase(ctx context.Context, src repo.Source, in Input) error {
 	if !exact {
 		p.Warn = append(p.Warn, fmt.Sprintf("grove did not compare these commits' changes with the %s ones (too many to diff quickly, or a partial clone without the files): git may skip some whose change %s already has.", t.Name, t.Name))
 	}
-	news, tip, kept := replay(picks, t.Commit)
+	news, tip, kept := replay(picks, t.Commit, true)
 	var except []string
 	if in.Branch != "" {
 		except = []string{"refs/heads/" + in.Branch}
@@ -437,7 +447,7 @@ func (p *Plan) rebaseOnto(ctx context.Context, src repo.Source, in Input) error 
 	if !exact {
 		p.Warn = append(p.Warn, fmt.Sprintf("grove did not compare these commits' changes with the %s ones (too many to diff quickly, or a partial clone without the files): git may drop some whose change %s already has.", t.Name, t.Name))
 	}
-	news, tip, kept := replay(picks, t.Commit)
+	news, tip, kept := replay(picks, t.Commit, !in.copiesAll())
 	var except []string
 	if in.Branch != "" {
 		except = []string{"refs/heads/" + in.Branch}
@@ -528,11 +538,12 @@ func lacking(ctx context.Context, src repo.Source, above []git.Commit, target, b
 // first; the commit the branch ends on; and the last commit it keeps as it
 // is. git does not copy a pick whose parent is already where the copies
 // go: it moves over it, so the commit keeps its id, until the first that
-// needs a new parent.
-func replay(picks []git.Commit, onto string) (news []Node, tip, kept string) {
+// needs a new parent; with ff false, as older gits' rebase --onto, it
+// copies every pick.
+func replay(picks []git.Commit, onto string, ff bool) (news []Node, tip, kept string) {
 	tip, kept = onto, onto
 	for _, c := range picks {
-		if len(news) == 0 && len(c.Parents) == 1 && c.Parents[0] == tip {
+		if ff && len(news) == 0 && len(c.Parents) == 1 && c.Parents[0] == tip {
 			tip, kept = c.ID, c.ID
 			continue
 		}

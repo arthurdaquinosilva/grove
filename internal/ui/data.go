@@ -234,7 +234,7 @@ type planMsg struct {
 
 func (m Model) loadPlan(op plan.Op, t plan.Target) tea.Cmd {
 	src := m.src
-	in := plan.Input{Head: m.info.Head, Branch: m.info.Branch, Refs: m.allRefs(), Target: t}
+	in := plan.Input{Head: m.info.Head, Branch: m.info.Branch, Refs: m.allRefs(), Target: t, Git: m.info.Git}
 	if m.plan != nil && op == plan.Rebase {
 		in.Base = m.plan.base
 	}

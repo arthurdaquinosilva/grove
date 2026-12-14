@@ -9,6 +9,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 - Homebrew: `brew tap arthurdaquinosilva/tap`, `brew trust arthurdaquinosilva/tap`, `brew install grove`, on macOS
   and Linux. Building from source needs no access setup now that grove and tuikit are public.
 
+### Fixed
+- With git older than 2.26, the preview of a rebase above a marked base (`B`) said commits already in place would
+  be kept; those gits copy them. The preview now asks which git it runs against.
+
 ## [0.5.0] - 2026-12-12
 
 ### Changed
