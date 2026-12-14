@@ -1,0 +1,45 @@
+# grove: a terminal UI for git that explains what it shows.
+# https://github.com/arthurdaquinosilva/grove
+class Grove < Formula
+  desc "Terminal UI for git that explains what it shows"
+  homepage "https://github.com/arthurdaquinosilva/grove"
+  license "MIT"
+
+  on_macos do
+    on_arm do
+      url "https://github.com/arthurdaquinosilva/grove/releases/download/v@VERSION@/grove-darwin-arm64"
+      sha256 "@darwin-arm64@"
+    end
+    on_intel do
+      url "https://github.com/arthurdaquinosilva/grove/releases/download/v@VERSION@/grove-darwin-amd64"
+      sha256 "@darwin-amd64@"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "https://github.com/arthurdaquinosilva/grove/releases/download/v@VERSION@/grove-linux-arm64"
+      sha256 "@linux-arm64@"
+    end
+    on_intel do
+      url "https://github.com/arthurdaquinosilva/grove/releases/download/v@VERSION@/grove-linux-amd64"
+      sha256 "@linux-amd64@"
+    end
+  end
+
+  resource "man" do
+    url "https://raw.githubusercontent.com/arthurdaquinosilva/grove/v@VERSION@/docs/grove.1"
+    sha256 "@man@"
+  end
+
+  def install
+    bin.install Dir["grove-*"].first => "grove"
+    resource("man").stage { man1.install "grove.1" }
+  end
+
+  test do
+    assert_match "grove v#{version}", shell_output("#{bin}/grove --version")
+    system "git", "init", "-q", testpath/"r"
+    assert_match "git", shell_output("#{bin}/grove doctor #{testpath}/r")
+  end
+end

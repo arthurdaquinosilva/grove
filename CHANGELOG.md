@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Homebrew: `brew tap arthurdaquinosilva/tap`, `brew trust arthurdaquinosilva/tap`, `brew install grove`, on macOS
+  and Linux. Building from source needs no access setup now that grove and tuikit are public.
+
 ## [0.5.0] - 2026-12-12
 
 ### Changed

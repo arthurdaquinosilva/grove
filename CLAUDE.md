@@ -29,8 +29,7 @@ What grove should do, as agreed when it was planned (2026-12-11). Like pulse, it
   `make frames` before and after a layout change, and test text widths directly.
 - Test against real repositories, not only fixtures: huge histories, merges, submodules, worktrees, detached HEAD,
   an empty repository, non-UTF-8 paths.
-- harbor grew `doctor`, `record`, a man page, CI with a read-only tuikit deploy key, and release targets; copy those
-  patterns when grove needs them.
+- harbor grew `doctor`, `record`, a man page, CI, and release targets; copy those patterns when grove needs them.
 
 ## Layout
 
@@ -69,7 +68,8 @@ What grove should do, as agreed when it was planned (2026-12-11). Like pulse, it
   tests against git 2.39 and 2.24 in containers (it caught `rev-list --stdin` refusing `--not --all` before 2.42).
   Tests must not use features newer than the minimum either (`git init -b` is 2.28).
 - Every view must fill every size in every theme (`frametest`), and mono must stay readable.
-- tuikit is private: the Makefile sets GOPRIVATE, and CI reads it with the `TUIKIT_DEPLOY_KEY` secret, as harbor's does.
+- grove and tuikit are public. A release: date CHANGELOG.md, tag, `make dist` from the tag, a GitHub release with
+  dist/*, then `make formula` and push the result to github.com/arthurdaquinosilva/homebrew-tap as Formula/grove.rb.
 - `make lint` (staticcheck, govulncheck, mandoc) before a release; flags go in `docs/grove.1` (a test checks it);
   user-visible changes go in CHANGELOG.md.
 - `grove --debug FILE` logs every git command with its time: the first place to look when something is slow.
