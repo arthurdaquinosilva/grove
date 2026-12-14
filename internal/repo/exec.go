@@ -379,3 +379,66 @@ func (d *Demo) Blame(_ context.Context, path string, ranges [][2]int) ([]string,
 	}
 	return nil, nil
 }
+
+// touching lists the commits rev reaches that changed path, newest first,
+// with each one's change to it.
+func (d *Demo) touching(rev, path string) ([]*demoCommit, []git.Change) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if rev == "" {
+		rev = d.refs["refs/heads/"+d.head]
+	}
+	seen := d.reach([]string{rev})
+	var cs []*demoCommit
+	var chs []git.Change
+	for _, c := range d.commits {
+		if !seen[c.ID] {
+			continue
+		}
+		for _, ch := range c.changes {
+			if ch.Path == path {
+				cs, chs = append(cs, c), append(chs, ch)
+				break
+			}
+		}
+	}
+	return cs, chs
+}
+
+// BlameFile implements Source: the demo keeps no file contents, so the
+// file is the lines its made-up diffs added, each from its commit.
+func (d *Demo) BlameFile(_ context.Context, rev, path string) (git.Blame, error) {
+	cs, chs := d.touching(rev, path)
+	b := git.Blame{Commits: map[string]*git.BlameCommit{}}
+	for i := len(cs) - 1; i >= 0; i-- {
+		c := cs[i]
+		bc := &git.BlameCommit{ID: c.ID, Author: c.Author, Email: c.Email, Time: c.Time, Summary: c.Subject, Path: path}
+		if i+1 < len(cs) {
+			bc.Previous, bc.PrevPath = cs[i+1].ID, path
+		}
+		b.Commits[c.ID] = bc
+		n := 0
+		for _, h := range git.ParseDiff([]byte(demoDiff(chs[i], c.Subject))).Hunks {
+			for _, l := range h.Lines {
+				if strings.HasPrefix(l, "+") {
+					n++
+					b.Lines = append(b.Lines, git.BlameLine{Commit: c.ID, Line: len(b.Lines) + 1, OrigLine: n, Text: l[1:]})
+				}
+			}
+		}
+	}
+	if len(b.Lines) == 0 {
+		return b, fmt.Errorf("%s is not in this commit", path)
+	}
+	return b, nil
+}
+
+// LineLog implements Source: every commit that changed path.
+func (d *Demo) LineLog(_ context.Context, rev, path string, _ int) ([]git.LineChange, error) {
+	cs, chs := d.touching(rev, path)
+	out := make([]git.LineChange, len(cs))
+	for i, c := range cs {
+		out[i] = git.LineChange{Commit: c.Commit, Diff: git.ParseDiff([]byte(demoDiff(chs[i], c.Subject)))}
+	}
+	return out, nil
+}

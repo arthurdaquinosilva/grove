@@ -53,7 +53,8 @@ grove uses lazygit's keys (`?` lists them all) and explains each thing it shows.
   (also in the Reflog and Stash); `esc` steps back. On a commit: reword (`r`), squash (`s`), fixup (`f`), drop (`d`), edit (`e`), move
   (`ctrl+j`/`ctrl+k`), amend the staged changes into it (`A`), revert (`t`), copy and paste for cherry-pick (`C`,
   `V`), reset to it (`g`), branch or tag it (`n`, `T`), bisect (`b`), change its author or add a co-author (`a`).
-  `ctrl+s` filters the graph by path or author; `W` marks a commit to compare others with. In a commit's files,
+  `ctrl+s` filters the graph by path, author, or a text some commit added or removed (`git log -S`); `W` marks a
+  commit to compare others with. In a commit's files,
   `space` picks files, lines or hunks for a custom patch, and `ctrl+p` takes it out of the commit, moves it into
   a commit of its own or to the index, or applies it to the work tree; `` ` `` shows them as a tree. `i` plans
   an interactive rebase down to a commit: set each step (pick, squash, fixup, drop, edit, reword), reorder them,
@@ -111,6 +112,12 @@ as uncommitted changes that `reset --hard` would destroy. `enter` runs it; `esc`
 ![What would git rebase do?](docs/rebase.svg)
 
 ![A commit's history bright, the rest dimmed](docs/related.svg)
+
+**Blame** (`b` on a file, in Changes or a commit's files): each line with the commit that last changed it. `enter`
+shows that commit in the graph, `L` every commit that changed the line (`git log -L`), and `[` the file as it was
+before that commit, to see past one that only moved or reformatted the line.
+
+![Blame: the commit behind each line](docs/blame.svg)
 
 ## How it runs git
 

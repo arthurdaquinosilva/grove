@@ -32,6 +32,7 @@ func TestScreenshots(t *testing.T) {
 		{"stash", "grove: the stash", "5"},
 		{"diff", "grove: a commit's file, old and new side by side", "1 down enter down enter"},
 		{"menu", "grove: reset, with what each kind does", "1 down g"},
+		{"blame", "grove: blame: the commit behind each line", "1" + strings.Repeat(" down", 9) + " enter b down down down"},
 		{"patch", "grove: lines picked from a commit for a custom patch", "1 down enter down enter space down space down"},
 		{"tree", "grove: the changed files as a tree", "2 `"},
 		{"worktrees", "grove: worktrees", "3 ] ] ] ]"},

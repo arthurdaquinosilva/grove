@@ -185,6 +185,8 @@ func FuzzParsers(f *testing.F) {
 	f.Add([]byte("worktree /a\nHEAD " + idA + "\nbranch refs/heads/x\n\nworktree /b\nbare\n"))
 	f.Add([]byte("160000 " + idA + " 0\tsub\x00submodule.a.b.path\nsub\x00"))
 	f.Add([]byte("refs/heads/x\x00" + idA + "\x00\x00commit\x00\x00ahead -1\x00\x00-1 2\x00s"))
+	f.Add([]byte(idA + " 1 1 1\nauthor A\nprevious " + idA + " p\n\tx\n"))
+	f.Add([]byte("\x1e\x00" + idA + "\x00\x00a\x00e\x001\x00s\x00\ndiff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\n"))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		ParseLog(b)
 		ParseRefs(b)
@@ -209,6 +211,8 @@ func FuzzParsers(f *testing.F) {
 		ParseGitlinks(b)
 		ParseSubmoduleConfig(b)
 		ParseBlameCommits(b)
+		ParseBlame(b)
+		ParseLineLog(b)
 		ParsePatchIDs(b)
 		lines := strings.Split(string(b), "\n")
 		for _, c := range ParseConflicts(lines) {

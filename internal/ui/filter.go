@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -20,6 +21,9 @@ func filterText(f repo.Filter) string {
 	}
 	if f.Author != "" {
 		parts = append(parts, "by "+f.Author)
+	}
+	if f.Text != "" {
+		parts = append(parts, "adding or removing "+strconv.Quote(f.Text))
 	}
 	return strings.Join(parts, ", ")
 }
@@ -43,6 +47,7 @@ func (m Model) filterMenu() (Model, tea.Cmd) {
 	if m.filter.Author != "" {
 		author = m.filter.Author
 	}
+	text := m.filter.Text
 	stop := menuItem{MenuItem: widget.MenuItem{Key: "s", Label: "Stop filtering", Desc: "show every commit again"},
 		do: func(m Model) (Model, tea.Cmd) { return m.setFilter(repo.Filter{}) }}
 	if m.filter.Empty() {
@@ -62,6 +67,14 @@ func (m Model) filterMenu() (Model, tea.Cmd) {
 				return m.ask("Author", author, func(m Model, a string) (Model, tea.Cmd) {
 					f := m.filter
 					f.Author = strings.TrimSpace(a)
+					return m.setFilter(f)
+				})
+			}},
+		menuItem{MenuItem: widget.MenuItem{Key: "t", Label: "By text added or removed…", Desc: "when did this appear, or vanish? git log -S"},
+			do: func(m Model) (Model, tea.Cmd) {
+				return m.ask("Text (exactly, case and all)", text, func(m Model, s string) (Model, tea.Cmd) {
+					f := m.filter
+					f.Text = s
 					return m.setFilter(f)
 				})
 			}},

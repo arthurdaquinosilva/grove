@@ -359,6 +359,20 @@ func (d *Demo) Log(ctx context.Context, max int, f Filter) ([]git.Commit, error)
 		if f.Author != "" && !strings.Contains(strings.ToLower(c.Author+" "+c.Email), strings.ToLower(f.Author)) {
 			return false
 		}
+		if f.Text != "" {
+			found := false
+			for _, ch := range d.byID[c.ID].changes {
+				for _, l := range strings.Split(demoDiff(ch, c.Subject), "\n") {
+					if (strings.HasPrefix(l, "+") || strings.HasPrefix(l, "-")) && !strings.HasPrefix(l, "+++") &&
+						!strings.HasPrefix(l, "---") && strings.Contains(l, f.Text) {
+						found = true
+					}
+				}
+			}
+			if !found {
+				return false
+			}
+		}
 		if f.Path == "" {
 			return true
 		}
