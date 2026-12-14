@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-14
+
 ### Changed
 - The graph draws its lines again by default, where lanes join and split. `graph = "dots"` in the config file keeps
   the dots alone, with the selected commit's history bright and the rest dimmed.
@@ -134,7 +136,8 @@ The first version.
   rebase to-do lists name commits by full id and keep each subject to one line, so a commit message cannot add
   steps to a rebase.
 
-[Unreleased]: https://github.com/arthurdaquinosilva/grove/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/arthurdaquinosilva/grove/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/arthurdaquinosilva/grove/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/arthurdaquinosilva/grove/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.4.0...v0.5.0
