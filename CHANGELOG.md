@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-14
+
 ### Added
 - Homebrew: `brew tap arthurdaquinosilva/tap`, `brew trust arthurdaquinosilva/tap`, `brew install grove`, on macOS
   and Linux. Building from source needs no access setup now that grove and tuikit are public.
@@ -108,7 +110,8 @@ The first version.
   rebase to-do lists name commits by full id and keep each subject to one line, so a commit message cannot add
   steps to a rebase.
 
-[Unreleased]: https://github.com/arthurdaquinosilva/grove/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/arthurdaquinosilva/grove/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/arthurdaquinosilva/grove/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.2.0...v0.3.0
