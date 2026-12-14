@@ -40,7 +40,7 @@ func (m Model) reload() tea.Cmd { return m.startReload() }
 
 // startReload reads history, refs and the reflog.
 func (m Model) startReload() tea.Cmd {
-	src, filter := m.src, m.filter
+	src, filter, limit := m.src, m.filter, m.limit()
 	return func() tea.Msg {
 		c, cancel := ctx()
 		defer cancel()
@@ -49,7 +49,7 @@ func (m Model) startReload() tea.Cmd {
 		if r.info, r.err = src.Info(c); r.err != nil {
 			return r
 		}
-		if r.commits, r.err = src.Log(c, logMax, filter); r.err != nil {
+		if r.commits, r.err = src.Log(c, limit, filter); r.err != nil {
 			return r
 		}
 		if r.refs, r.err = src.Refs(c); r.err != nil {

@@ -77,9 +77,10 @@ type Options struct {
 	Commands []config.Command
 }
 
-// logMax is how many commits the graph reads: plenty to browse, and quick
-// even in a huge repository.
-const logMax = 3000
+// logMax is how many commits the graph reads at a time: plenty to browse,
+// and quick even in a huge repository. Scrolling near the end reads
+// logMax more (a variable for tests).
+var logMax = 3000
 
 // reflogMax is how many reflog entries the Reflog view reads.
 const reflogMax = 1000
@@ -160,6 +161,7 @@ type Model struct {
 	base         string                 // the commit marked with B: a rebase replays only the commits above it
 	irebase      *irebase               // the interactive rebase being planned (i)
 	blame        *blameView             // a file's blame (b on a file), over the current view
+	logLimit     int                    // how many commits the graph reads; 0 for logMax
 	commands     []config.Command       // the config file's own commands, in the ! menu
 	lines        bool                   // draw the graph's lines, not the dots alone (graph = "lines")
 	patch        *customPatch           // lines picked from a commit (space in its diff), for ctrl+p
@@ -326,11 +328,36 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.KeyMsg:
-		return m.handleKey(msg)
+		return withMore(m.handleKey(msg))
 	case tea.MouseMsg:
-		return m.handleMouse(msg)
+		return withMore(m.handleMouse(msg))
 	}
 	return m, nil
+}
+
+// limit is how many commits the graph reads.
+func (m Model) limit() int {
+	if m.logLimit > 0 {
+		return m.logLimit
+	}
+	return logMax
+}
+
+// withMore reads logMax more commits when the Graph's selection has come
+// near the end of those read, and there may be more: history is read a
+// part at a time, as you scroll into it.
+func withMore(tm tea.Model, cmd tea.Cmd) (tea.Model, tea.Cmd) {
+	m, ok := tm.(Model)
+	if !ok || m.tab != tabGraph || m.busy || !m.loaded || len(m.commits) < m.limit() {
+		return tm, cmd
+	}
+	if m.panes[tabGraph].cur.Pos < len(m.commits)-m.listRows() {
+		return tm, cmd
+	}
+	m.logLimit = m.limit() + logMax
+	m.busy = true
+	m.setNote(fmt.Sprintf("reading %d more commits …", logMax), false)
+	return m, tea.Batch(cmd, m.startReload())
 }
 
 func (m *Model) setNote(s string, isErr bool) {

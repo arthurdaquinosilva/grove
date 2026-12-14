@@ -6,6 +6,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- The graph reads all of the history, 3000 commits at a time as you scroll near the end, not only the newest 3000.
 - Blame (`b` on a file in Changes or in a commit's files): each line with the commit that last changed it; `enter`
   shows the commit in the graph, `L` the line's history (`git log -L`), `[` the file before that commit.
 - The graph filter (`ctrl+s`) finds the commits that added or removed a text (`git log -S`).
