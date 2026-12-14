@@ -147,7 +147,10 @@ Copy for cherry\-pick, paste; reset to it (soft, mixed, or hard, previewed);
 new branch, tag; bisect; copy its id or message; open it in the browser.
 .TP
 .B ctrl+s W
-Filter the graph to the commits touching a path, or by an author; mark the
+Filter the graph to the commits touching a path, by an author, or adding or
+removing a text
+.RB ( "git log \-S" );
+mark the
 commit to compare with, so that
 .B enter
 on another lists what differs between them.
@@ -194,6 +197,10 @@ C: in your editor); amend the last commit.
 .B x D s S i e o M
 Discard the file's changes; discard or reset everything; stash; stash
 options; ignore the file; edit or open it; resolve its conflicts.
+.TP
+.B b
+Blame the file as the work tree has it; see
+.BR BLAME .
 .TP
 .B ctrl+b ` ctrl+f
 Show only staged, unstaged, tracked or untracked files; the files as a tree
@@ -250,6 +257,21 @@ reset to it, copy for cherry\-pick.
 .TP
 .B space g d n r
 Stash: apply, pop, drop, new branch from it, rename.
+.SH BLAME
+.B b
+on a file, in Changes or in a commit's files, lists each line with the
+commit that last changed it.
+There,
+.B enter
+selects that commit in the graph,
+.B L
+lists every commit that changed the line, with each change
+.RB ( "git log \-L" ),
+.B [
+blames the file as it was before that commit, to see past a commit that
+only moved or reformatted the line, and
+.B esc
+steps back.
 .SH WHAT GROVE CHANGES
 grove reads with
 .BR GIT_OPTIONAL_LOCKS=0 ,

@@ -61,10 +61,11 @@ func (o DiffOptions) args() []string {
 // author name or email contains Author (any case); zero lets all through.
 type Filter struct {
 	Path, Author string
+	Text         string // commits whose change adds or removes it (git log -S)
 }
 
 // Empty reports whether f lets every commit through.
-func (f Filter) Empty() bool { return f.Path == "" && f.Author == "" }
+func (f Filter) Empty() bool { return f.Path == "" && f.Author == "" && f.Text == "" }
 
 // Pick is the outcome of applying one commit's change on top of another.
 type Pick struct {
@@ -144,6 +145,12 @@ type Source interface {
 	// Blame lists the commits that last changed the given lines of path
 	// in HEAD: ranges of (first line, count), from 1.
 	Blame(ctx context.Context, path string, ranges [][2]int) ([]string, error)
+	// BlameFile is every line of path as it is in commit rev, or in the
+	// work tree when rev is "", with the commit that last changed it.
+	BlameFile(ctx context.Context, rev, path string) (git.Blame, error)
+	// LineLog is the history of line n of path as it is in commit rev,
+	// newest first: every commit that changed it, and how (git log -L).
+	LineLog(ctx context.Context, rev, path string, n int) ([]git.LineChange, error)
 	// Open reads another repository: a worktree or a submodule (dir
 	// relative to the root, or absolute).
 	Open(dir string) (Source, Info, error)

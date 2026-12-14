@@ -49,6 +49,7 @@ var helpGroups = []chrome.Group{
 		{Keys: "D", Desc: "discard or reset everything…"},
 		{Keys: "s  S", Desc: "stash all; stash options…"},
 		{Keys: "i", Desc: "ignore the file"},
+		{Keys: "b", Desc: "blame the file: the commit behind each line"},
 		{Keys: "e  o", Desc: "edit, open the file"},
 		{Keys: "y", Desc: "copy the path"},
 		{Keys: "M", Desc: "merge conflict options…"},
@@ -79,9 +80,10 @@ var helpGroups = []chrome.Group{
 		{Keys: "n  T", Desc: "new branch, tag at it"},
 		{Keys: "b", Desc: "bisect…"},
 		{Keys: "y  o", Desc: "copy…; open in the browser"},
-		{Keys: "ctrl+s", Desc: "filter by path or author…"},
+		{Keys: "ctrl+s", Desc: "filter by path, author, or text added or removed…"},
 		{Keys: "space a", Desc: "in its files: pick for a patch"},
 		{Keys: "`", Desc: "in its files: a tree, or a list"},
+		{Keys: "b", Desc: "in its files: blame the file; L a line's history"},
 		{Keys: "ctrl+p", Desc: "the patch picked: remove, move, apply…"},
 		{Keys: "W", Desc: "compare others with it"},
 		{Keys: "B", Desc: "mark as a rebase's base: r moves only what is above"},
@@ -167,6 +169,9 @@ func (m Model) baseHints() []string {
 	}
 	if m.irebase != nil && m.tab == tabGraph && m.failure == nil && m.menu == nil && !m.filesOpen() {
 		return irebaseHints()
+	}
+	if m.blame != nil && m.failure == nil && m.menu == nil {
+		return m.blameHints()
 	}
 	if m.failure != nil {
 		hs := []string{h("↑↓", "scroll"), h("esc", "close")}
@@ -372,6 +377,13 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if mm, cmd, ok := m.irebaseKey(k); ok {
 			return mm, cmd
 		}
+	}
+	if m.blame != nil && !m.help && m.plan == nil {
+		mm, cmd, ok := m.blameKey(k)
+		if ok {
+			return mm, cmd
+		}
+		m = mm
 	}
 	switch k {
 	case "q":

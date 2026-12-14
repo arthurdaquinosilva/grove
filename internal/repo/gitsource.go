@@ -166,6 +166,11 @@ func (g *Git) Log(ctx context.Context, max int, f Filter) ([]git.Commit, error) 
 	if f.Author != "" {
 		args = append(args, "--fixed-strings", "--regexp-ignore-case", "--author="+f.Author)
 	}
+	if f.Text != "" {
+		// -S, the pickaxe: commits that change how many times the text
+		// appears, so that add or remove it (moving it is not either).
+		args = append(args, "-S"+f.Text, "--no-ext-diff", "--no-textconv")
+	}
 	if f.Path != "" {
 		args = append(args, "--", f.Path)
 	}
@@ -678,4 +683,37 @@ func (g *Git) Blame(ctx context.Context, path string, ranges [][2]int) ([]string
 		return nil, err
 	}
 	return git.ParseBlameCommits(out), nil
+}
+
+// BlameMax is the most of git blame's output grove reads: enough for a
+// file of about 200,000 lines.
+const BlameMax = 64 << 20
+
+// BlameFile implements Source.
+func (g *Git) BlameFile(ctx context.Context, rev, path string) (git.Blame, error) {
+	args := []string{"blame", "--porcelain"}
+	if rev != "" {
+		args = append(args, rev)
+	}
+	out, cut, err := g.r.RunLimit(ctx, BlameMax, append(args, "--", path)...)
+	if err != nil {
+		return git.Blame{}, err
+	}
+	if cut {
+		return git.Blame{}, fmt.Errorf("%s is too big to blame here (git blame printed more than %d MiB)", path, BlameMax>>20)
+	}
+	return git.ParseBlame(out), nil
+}
+
+// LineLog implements Source.
+func (g *Git) LineLog(ctx context.Context, rev, path string, n int) ([]git.LineChange, error) {
+	if rev == "" {
+		rev = "HEAD"
+	}
+	out, _, err := g.r.RunLimit(ctx, DiffMax, "log", fmt.Sprintf("-L%d,%d:%s", n, n, path), "--no-ext-diff", "--no-textconv",
+		"--format="+git.LineLogFormat, rev, "--")
+	if err != nil {
+		return nil, err
+	}
+	return git.ParseLineLog(out), nil
 }

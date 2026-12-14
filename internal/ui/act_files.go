@@ -115,6 +115,12 @@ func (m Model) filesKey(k string) (Model, tea.Cmd) {
 		}
 	case "x":
 		return m.discardMenu(file)
+	case "b":
+		if file.Kind == git.Untracked {
+			m.setNote(repo.Clean(file.Path)+" is untracked: no commit has it yet, so there is nothing to blame", false)
+			return m, nil
+		}
+		return m.openBlame("", file.Path)
 	case "i":
 		pattern := "/" + file.Path
 		tracked := file.Kind != git.Untracked

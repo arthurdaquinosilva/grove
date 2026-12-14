@@ -159,6 +159,7 @@ type Model struct {
 	compare      string                 // the commit marked with W, to diff others against
 	base         string                 // the commit marked with B: a rebase replays only the commits above it
 	irebase      *irebase               // the interactive rebase being planned (i)
+	blame        *blameView             // a file's blame (b on a file), over the current view
 	commands     []config.Command       // the config file's own commands, in the ! menu
 	lines        bool                   // draw the graph's lines, not the dots alone (graph = "lines")
 	patch        *customPatch           // lines picked from a commit (space in its diff), for ctrl+p
@@ -292,6 +293,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case changeDiffMsg:
 		m.changeDiffs[msg.key] = msg.d
 		return m, nil
+	case blameMsg:
+		return m.applyBlame(msg), nil
+	case lineLogMsg:
+		return m.applyLineLog(msg), nil
 	case opMsg:
 		return m.applyOp(msg)
 	case builtMsg:
@@ -545,6 +550,8 @@ func (m Model) View() string {
 			wrap(m.loadErr.Error(), widget.CardInner(bw), style.S.Muted)...), bw, bh, false)
 	case m.plan != nil:
 		body = m.viewPlan(bw, bh)
+	case m.blame != nil:
+		body = m.viewBlame(bw, bh)
 	case m.tab == tabGraph:
 		body = m.viewGraph(bw, bh)
 	case m.tab == tabChanges:

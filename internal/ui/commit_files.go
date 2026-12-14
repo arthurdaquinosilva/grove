@@ -376,6 +376,12 @@ func (m Model) commitFilesKey(k string) (tea.Model, tea.Cmd) {
 		if ch != nil {
 			return m.copyText("the path", ch.Path)
 		}
+	case "b":
+		if ch == nil || ch.Status == 'D' {
+			m.setNote("b blames a file as the commit has it: this one it deletes", false)
+			return m, nil
+		}
+		return m.openBlame(f.id, ch.Path)
 	case "e", "o":
 		if ch == nil || ch.Status == 'D' {
 			return m, nil
