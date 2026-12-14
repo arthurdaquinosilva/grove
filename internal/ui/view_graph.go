@@ -194,8 +194,8 @@ func (m Model) graphTable(w, h int) string {
 		return ""
 	}
 	info := ""
-	if len(m.commits) == logMax {
-		info = style.S.Muted.Render(fmt.Sprintf("newest %d", logMax))
+	if len(m.commits) == m.limit() {
+		info = style.S.Muted.Render(fmt.Sprintf("newest %d, more as you scroll", len(m.commits)))
 	}
 	if m.info.Shallow {
 		info = style.FG(colTag()).Render("shallow clone")

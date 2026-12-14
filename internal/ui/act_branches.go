@@ -191,12 +191,17 @@ func (m Model) branchesKey(k string) (Model, tea.Cmd) {
 		if into == "" {
 			into = "HEAD"
 		}
+		t := plan.Target{Name: r.Short, Commit: r.Commit}
 		return m.openMenu("Merge "+name+" into "+repo.Clean(into),
-			menuItem{widget.MenuItem{Key: "m", Label: "Merge", Desc: "git merge: fast-forward if it can, otherwise a merge commit"},
-				func(m Model) (Model, tea.Cmd) { return m.run("merged "+name, gitCmd("merge", "--no-edit", target)) }},
-			menuItem{widget.MenuItem{Key: "n", Label: "Merge with a merge commit", Desc: "git merge --no-ff: always record the merge"},
+			menuItem{widget.MenuItem{Key: "m", Label: "Merge…", Desc: "git merge: fast-forward if it can, otherwise a merge commit"},
 				func(m Model) (Model, tea.Cmd) {
-					return m.run("merged "+name, gitCmd("merge", "--no-ff", "--no-edit", target))
+					return m.previewRun(plan.Merge, t, "merged "+name, gitCmd("merge", "--no-edit", target))
+				}},
+			menuItem{widget.MenuItem{Key: "n", Label: "Merge with a merge commit…", Desc: "git merge --no-ff: always record the merge"},
+				func(m Model) (Model, tea.Cmd) {
+					m, cmd := m.previewRun(plan.Merge, t, "merged "+name, gitCmd("merge", "--no-ff", "--no-edit", target))
+					m.plan.noff = true
+					return m, cmd
 				}},
 			menuItem{widget.MenuItem{Key: "s", Label: "Squash merge", Desc: "git merge --squash: stage its changes as one, to commit yourself"},
 				func(m Model) (Model, tea.Cmd) {

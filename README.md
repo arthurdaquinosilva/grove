@@ -64,7 +64,8 @@ grove uses lazygit's keys (`?` lists them all) and explains each thing it shows.
   side and the staged and unstaged diffs, drawn as git-split-diffs draws them: old and new side by side with line
   numbers, syntax highlighting, and the words that changed picked out (one column when the terminal is narrow). `space` stages or unstages a file, `a` everything; in the detail
   (`enter`) `space` stages single lines (`v` for a range) or hunks (`a` switches), and a conflicted file's
-  conflicts are resolved one by one (`o` ours, `t` theirs, `b` both). `c` commits, `A` amends, `x` and `D`
+  conflicts are resolved one by one (`o` ours, `t` theirs, `b` both), each shown with its base, what both sides
+  started from, between ours and theirs (worked out with `git merge-file --diff3` when the file lacks it). `c` commits, `A` amends, `x` and `D`
   discard, `s` stashes, `i` ignores. `` ` `` shows the files as a tree, `ctrl+b` only staged, unstaged,
   tracked or untracked ones, and `ctrl+f` finds the commit your changes build on, to fix it up.
 - **Branches** (3): local branches, remote-tracking branches, tags and remotes (`[` `]` switch), how far each is
@@ -104,9 +105,10 @@ command.l = "git log --stat -1 {commit}"
 ## What will this do?
 
 Before anything that rewrites history or throws commits away (a rebase onto a branch, `reset --hard`, a
-cherry-pick, a force push, an undo that moves a branch back), grove draws the graph before and after, lists the
-commits that would be created and those no branch would reach any more, and warns about what could go wrong, such
-as uncommitted changes that `reset --hard` would destroy. `enter` runs it; `esc` goes back. Smaller rewrites
+cherry-pick, a force push, an undo that moves a branch back), and before a merge or a pull of a branch that has
+diverged, grove draws the graph before and after, lists the commits that would be created and those no branch would
+reach any more, and warns about what could go wrong, such as uncommitted changes that `reset --hard` would destroy,
+or the files a merge would conflict on (worked out in advance with `git merge-tree`, from git 2.38). `enter` runs it; `esc` goes back. Smaller rewrites
 (squash, drop, reword) ask first, and everything grove ran is in the command log (`@`), with what git said.
 
 ![What would git rebase do?](docs/rebase.svg)
@@ -138,5 +140,5 @@ cherry-pick or push, and compares what git created and orphaned with what grove 
 grove needs git 2.23 or newer, and uses newer features when it finds them (ahead/behind counts in one command from
 2.41, conflict prediction from 2.40, no lazy fetching from 2.44).
 
-It reloads by itself when HEAD, a ref, the reflog or the index changes, and reads the newest 3000 commits, which
-takes well under a second even in git's own history.
+It reloads by itself when HEAD, a ref, the reflog or the index changes. The graph reads history 3000 commits at a
+time, the next part as you scroll near the end: well under a second each, even in git's own history.

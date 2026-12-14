@@ -41,7 +41,7 @@ What grove should do, as agreed when it was planned (2026-12-11). Like pulse, it
 - `internal/graph`: lays out lanes, a row per commit, with lines above or below it where lanes join or split, so a
   dot only ever meets vertical lines (a font puts ● where it likes; box-drawing lines sit mid-cell); pure, fuzzed.
 - `internal/plan`: "What will this do?": the before and after graphs and the commits a rebase, reset,
-  cherry-pick or force-push would create or leave unreachable. It asks the Source and changes nothing.
+  cherry-pick, force-push, merge or pull would create or leave unreachable. It asks the Source and changes nothing.
 - `internal/ops`: the commands behind history edits (squash, fixup, drop, edit, reword, move, amend into, reset
   author, autosquash): an interactive rebase with a to-do list grove writes, full ids, one line per commit. It
   refuses ranges with merges. Tested against real git.

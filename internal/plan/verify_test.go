@@ -180,7 +180,7 @@ func TestPreviewsMatchGit(t *testing.T) {
 	// onto stands for a rebase with a marked base: git rebase --onto.
 	const onto = Op(-1)
 	for seed := int64(1); seed <= int64(n); seed++ {
-		for _, op := range []Op{Reset, Rebase, CherryPick, ForcePush, onto} {
+		for _, op := range []Op{Reset, Rebase, CherryPick, ForcePush, Merge, onto} {
 			s, origin := randomRepo(t, seed*10+int64(op)+5)
 			if op != onto {
 				s, origin = randomRepo(t, seed*10+int64(op))
@@ -195,6 +195,10 @@ func TestPreviewsMatchGit(t *testing.T) {
 			opName := "rebase --onto"
 			if op != onto {
 				opName = op.String()
+			}
+			if op == Merge && r.Intn(2) == 0 {
+				in.NoFF = true
+				opName = "merge --no-ff"
 			}
 			if op == onto {
 				// The base: a commit of HEAD's history, at random.
@@ -225,6 +229,18 @@ func TestPreviewsMatchGit(t *testing.T) {
 				if out, err := s.gitEnv([]string{"GIT_COMMITTER_DATE=2090-01-01T00:00:00+0000"}, args...); err != nil {
 					s.git("rebase", "--abort")
 					t.Fatalf("%s: rebase failed, though replays cannot conflict: %s", name, out)
+				}
+			case Merge:
+				args := []string{"merge", "--no-edit", target}
+				if in.NoFF {
+					args = []string{"merge", "--no-ff", "--no-edit", target}
+				}
+				if out, err := s.git(args...); err != nil {
+					s.git("merge", "--abort")
+					if len(p.Warn) == 0 {
+						t.Errorf("%s: git stopped (%s) but the preview did not warn", name, out)
+					}
+					continue
 				}
 			case CherryPick:
 				if out, err := s.git("cherry-pick", target); err != nil {
@@ -262,6 +278,8 @@ func TestPreviewsMatchGit(t *testing.T) {
 				created = len(strings.Fields(s.must("rev-list", head, "--not", old, in.Target.Commit)))
 			case CherryPick:
 				created = len(strings.Fields(s.must("rev-list", head, "--not", old)))
+			case Merge:
+				created = len(strings.Fields(s.must("rev-list", head, "--not", old, in.Target.Commit)))
 			}
 			if created != p.Created {
 				t.Errorf("%s: git created %d commits, the preview said %d", name, created, p.Created)
@@ -276,7 +294,7 @@ func TestPreviewsMatchGit(t *testing.T) {
 		}
 	}
 	t.Logf("checked against git: %v", checked)
-	for _, op := range []string{"reset --hard", "rebase", "cherry-pick", "force-push", "rebase --onto"} {
+	for _, op := range []string{"reset --hard", "rebase", "cherry-pick", "force-push", "rebase --onto", "merge", "merge --no-ff"} {
 		if checked[op] == 0 {
 			t.Errorf("no %s was checked: widen the random repositories", op)
 		}

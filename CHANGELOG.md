@@ -6,11 +6,22 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- A conflict shows its base, what both sides started from, beside ours and theirs (in columns when there is room),
+  even with git's default `merge.conflictStyle`, which leaves it out of the file: grove works it out from the index
+  (`git merge-file --diff3`).
+- Merges are previewed (`M` in Branches): a fast-forward, or the merge commit, with the files it would conflict on
+  (`git merge-tree`, git 2.38 and newer). So is a pull when the branch and its upstream have diverged, as a merge or,
+  under `pull.rebase`, a rebase.
+- The graph reads all of the history, 3000 commits at a time as you scroll near the end, not only the newest 3000.
 - Blame (`b` on a file in Changes or in a commit's files): each line with the commit that last changed it; `enter`
   shows the commit in the graph, `L` the line's history (`git log -L`), `[` the file before that commit.
 - The graph filter (`ctrl+s`) finds the commits that added or removed a text (`git log -S`).
 - The graph keeps the selected commit's history bright, what it builds on and what was built on it, and dims the
   rest, which shows the branches the dots alone leave out.
+
+### Fixed
+- `p` on a branch that has diverged from its upstream failed with git 2.33 and newer, which refuse to pull without
+  being told to merge or rebase: grove now passes `--no-rebase` or `--rebase`, as `pull.rebase` says.
 
 ## [0.5.1] - 2026-12-14
 

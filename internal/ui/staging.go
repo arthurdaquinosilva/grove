@@ -252,6 +252,13 @@ func (m Model) conflictLines(f git.FileStatus, d *fileDiff, w int) (out []string
 	}
 	out = append(out, style.S.Big.Render(plural(n, "conflict", "conflicts"))+style.S.Muted.Render("  in "+cut(repo.Clean(f.Path), max(0, w-16))))
 	out = append(out, wrap("git could not merge these regions: for each, keep ours (o), theirs (t) or both (b). Once none is left grove stages the file, which marks it resolved.", w, style.S.Muted)...)
+	if len(d.conflicts) > 0 && d.conflicts[0].HasBase {
+		note := "base is what both sides started from, their merge base: what each side did is how it differs from base."
+		if d.baseWorked {
+			note += " The file's markers leave it out (git's default merge.conflictStyle); grove worked it out from the index with git merge-file --diff3."
+		}
+		out = append(out, wrap(note, w, style.S.Muted)...)
+	}
 	focus := m.panes[tabChanges].focus
 	side := func(lines []string, col func() string) {
 		for _, l := range lines {
@@ -276,9 +283,13 @@ func (m Model) conflictLines(f git.FileStatus, d *fileDiff, w int) (out []string
 		if c.TheirsLabel != "" {
 			theirs += " · " + repo.Clean(c.TheirsLabel)
 		}
+		if c.HasBase && w >= conflictColumnsMin {
+			out = append(out, conflictColumns(c, ours, theirs, w)...)
+			continue
+		}
 		out = append(out, style.FG(colOurs()).Render(cut(ours, w)))
 		side(c.Ours, func() string { return style.FG(colOurs()).Render("│ ") })
-		if len(c.Base) > 0 {
+		if c.HasBase {
 			out = append(out, style.S.Muted.Render("base"))
 			side(c.Base, func() string { return style.S.Faint.Render("│ ") })
 		}
@@ -547,4 +558,32 @@ func (m Model) conflictKey(k string, f git.FileStatus) (tea.Model, tea.Cmd) {
 		p.scroll = clampScroll(p.scroll+d, len(m.detailLines()), m.detailRows())
 	}
 	return m, nil
+}
+
+// conflictColumnsMin is the narrowest detail that shows a conflict's three
+// sides in columns rather than one under another.
+const conflictColumnsMin = 96
+
+// conflictColumns draws a conflict's sides beside each other, ours, base
+// and theirs, so a line of one lines up with the same line of the others.
+func conflictColumns(c git.Conflict, ours, theirs string, w int) []string {
+	cw := (w - 6) / 3
+	sep := style.S.Faint.Render(" │ ")
+	cell := func(lines []string, i int) string {
+		if i >= len(lines) {
+			if i == 0 {
+				return style.S.Faint.Render(layout.Fit("(nothing)", cw))
+			}
+			return layout.Fit("", cw)
+		}
+		return style.S.Text.Render(layout.Fit(format.Truncate(repo.Clean(expandTabs(lines[i])), cw), cw))
+	}
+	out := []string{style.FG(colOurs()).Render(layout.Fit(cut(ours, cw), cw)) + sep +
+		style.S.Muted.Render(layout.Fit("base", cw)) + sep +
+		style.FG(colTheirs()).Render(layout.Fit(cut(theirs, cw), cw))}
+	n := max(1, len(c.Ours), len(c.Base), len(c.Theirs))
+	for i := 0; i < n; i++ {
+		out = append(out, cell(c.Ours, i)+sep+cell(c.Base, i)+sep+cell(c.Theirs, i))
+	}
+	return out
 }

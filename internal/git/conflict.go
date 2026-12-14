@@ -16,6 +16,7 @@ type Conflict struct {
 	Start, End             int // line indexes of the <<<<<<< and >>>>>>> markers
 	Ours, Base, Theirs     []string
 	OursLabel, TheirsLabel string
+	HasBase                bool // Base is known, even if empty: the file had a ||||||| section
 }
 
 // ParseConflicts finds the conflicts in a file's lines (without their
@@ -38,7 +39,7 @@ func ParseConflicts(lines []string) []Conflict {
 				// Another start before this one ended: not a conflict.
 				j = len(lines)
 			case !mid && marker(l, '|'):
-				part = &c.Base
+				part, c.HasBase = &c.Base, true
 				continue
 			case !mid && l == "=======":
 				mid, part = true, &c.Theirs

@@ -572,6 +572,15 @@ func (d *Demo) Pick(_ context.Context, onto, commit string) (Pick, error) {
 	return Pick{Empty: d.reach([]string{onto})[commit]}, nil
 }
 
+// Merge implements Source: the demo's branches change different files.
+func (d *Demo) Merge(context.Context, string, string) (Pick, error) { return Pick{}, nil }
+
+// ConflictBases implements Source: the demo has no conflicts.
+func (d *Demo) ConflictBases(context.Context, string) ([]git.Conflict, error) { return nil, nil }
+
+// Config implements Source: the demo has no configuration.
+func (d *Demo) Config(context.Context, string) (string, error) { return "", nil }
+
 // Abbrev implements Source.
 func (d *Demo) Abbrev(_ context.Context, id string) (string, error) {
 	if len(id) < 7 {
