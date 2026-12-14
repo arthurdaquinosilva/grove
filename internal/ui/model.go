@@ -72,7 +72,7 @@ type Options struct {
 	// unset), files as a tree, the diff options, and the ! menu.
 	Tab      int
 	Tree     bool
-	Lines    bool // the graph with its lines, not the dots alone
+	Dots     bool // the graph as dots alone, without the lines joining lanes (graph = "dots")
 	DiffOpt  repo.DiffOptions
 	Commands []config.Command
 }
@@ -163,7 +163,7 @@ type Model struct {
 	blame        *blameView             // a file's blame (b on a file), over the current view
 	logLimit     int                    // how many commits the graph reads; 0 for logMax
 	commands     []config.Command       // the config file's own commands, in the ! menu
-	lines        bool                   // draw the graph's lines, not the dots alone (graph = "lines")
+	lines        bool                   // draw the graph's lines, not the dots alone (all but graph = "dots")
 	patch        *customPatch           // lines picked from a commit (space in its diff), for ctrl+p
 	diffOpt      repo.DiffOptions       // whitespace and context (ctrl+w, { })
 	fileFilter   fileFilter             // which changed files the Changes list shows (ctrl+b)
@@ -204,7 +204,7 @@ func New(opts Options) Model {
 	if opts.Tab > 0 && opts.Tab < int(numTabs) {
 		m.tab = tab(opts.Tab)
 	}
-	m.tree, m.diffOpt, m.commands, m.lines = opts.Tree, opts.DiffOpt, opts.Commands, opts.Lines
+	m.tree, m.diffOpt, m.commands, m.lines = opts.Tree, opts.DiffOpt, opts.Commands, !opts.Dots
 	return m
 }
 

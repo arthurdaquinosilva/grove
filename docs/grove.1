@@ -131,9 +131,13 @@ The help lists the keys that work everywhere and the current view's;
 .B a
 there lists every view's, and the arrow keys scroll it.
 .SS Graph
-Each commit is a dot in its branch's lane.
-The selected commit's history, the commits it builds on and those built on
-it, stays bright; the others are dimmed.
+Each commit is a dot in its branch's lane, with lines where lanes join and
+split.
+With
+.B graph = \(dqdots\(dq
+in the configuration file it is the dots alone, and the selected commit's
+history, the commits it builds on and those built on it, stays bright while
+the others are dimmed.
 .TP
 .B space r R s f d e
 Check out the commit; reword it (in grove, or in your editor); squash or
@@ -309,8 +313,8 @@ that no ref keeps; git's usual garbage collection removes them.
 .SH FILES
 .TP
 .I ~/.config/grove/config.toml
-Settings, all optional: theme, the view to open on, the graph (dots, or
-lines too), diff options
+Settings, all optional: theme, the view to open on, the graph (lines, or
+dots alone), diff options
 (ignore_whitespace, context), tree, refresh, and your own commands for the
 .B !
 menu, one a line:

@@ -154,7 +154,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		trace = tracer(logger)
 	}
 
-	opts := ui.Options{Version: version, Tree: settings.Tree != nil && *settings.Tree, Commands: settings.Commands, Interval: settings.Refresh, Lines: settings.Graph == "lines"}
+	opts := ui.Options{Version: version, Tree: settings.Tree != nil && *settings.Tree, Commands: settings.Commands, Interval: settings.Refresh, Dots: settings.Graph == "dots"}
 	if settings.NoRefresh {
 		opts.Interval = -1
 	}

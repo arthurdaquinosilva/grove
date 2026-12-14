@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The graph draws its lines again by default, where lanes join and split. `graph = "dots"` in the config file keeps
+  the dots alone, with the selected commit's history bright and the rest dimmed.
+
 ## [0.6.0] - 2026-12-14
 
 ### Added
