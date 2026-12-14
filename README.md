@@ -46,7 +46,8 @@ what would make it faster. `grove --debug FILE` logs every git command grove run
 
 grove uses lazygit's keys (`?` lists them all) and explains each thing it shows.
 
-- **Graph** (1): every branch's history in lanes, newest first. The side panel shows the selected commit exactly
+- **Graph** (1): every branch's history in lanes, newest first, each commit a dot; the selected commit's history
+  (what it builds on, and what was built on it) stays bright and the rest dims, so a branch stands out. The side panel shows the selected commit exactly
   as git stores it (its tree, parents, author and committer lines), the top of its tree with blob ids and sizes,
   and the files it changed. `enter` lists a commit's files and `enter` on a file shows its diff, as in lazygit
   (also in the Reflog and Stash); `esc` steps back. On a commit: reword (`r`), squash (`s`), fixup (`f`), drop (`d`), edit (`e`), move
@@ -108,6 +109,8 @@ as uncommitted changes that `reset --hard` would destroy. `enter` runs it; `esc`
 (squash, drop, reword) ask first, and everything grove ran is in the command log (`@`), with what git said.
 
 ![What would git rebase do?](docs/rebase.svg)
+
+![A commit's history bright, the rest dimmed](docs/related.svg)
 
 ## How it runs git
 

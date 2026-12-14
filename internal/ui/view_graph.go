@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"github.com/charmbracelet/lipgloss"
 	"strings"
 
 	"github.com/arthurdaquinosilva/grove/internal/git"
@@ -143,6 +144,8 @@ func (m Model) graphTable(w, h int) string {
 		{ID: gcWhen, Title: "WHEN", Width: 4, Right: true, Prio: 1},
 		{ID: gcID, Title: "ID", Width: idw(), Prio: 3},
 	}
+	related := m.related()
+	dim := func(i int) bool { return related != nil && !related[i] }
 	cell := func(l int, c widget.Column, sel bool) string {
 		gl := m.glines[l]
 		cm := m.commits[gl.commit]
@@ -154,7 +157,11 @@ func (m Model) graphTable(w, h int) string {
 		}
 		switch c.ID {
 		case gcGraph:
-			return layout.Fit(graphCells(gl.cells, c.Width, cm.ID == m.info.Head, sel, nil), c.Width)
+			var node func(graph.Cell) (string, lipgloss.Color)
+			if dim(gl.commit) {
+				node = func(graph.Cell) (string, lipgloss.Color) { return "●", style.C.Muted }
+			}
+			return layout.Fit(graphCells(gl.cells, c.Width, cm.ID == m.info.Head, sel, node), c.Width)
 		case gcMessage:
 			subject := repo.Clean(cm.Subject)
 			labels := m.labels(cm.ID, sel)
@@ -172,6 +179,9 @@ func (m Model) graphTable(w, h int) string {
 			}
 			if sel {
 				return labels + subject
+			}
+			if dim(gl.commit) {
+				return labels + style.S.Muted.Render(subject)
 			}
 			return labels + style.S.Text.Render(subject)
 		case gcAuthor:
@@ -209,6 +219,46 @@ func paint(s string, sel bool, st func(...string) string) string {
 		return s
 	}
 	return st(s)
+}
+
+// related marks, for the dots graph, the commits related to the selected
+// one: those it builds on (its ancestors) and those built on it (its
+// descendants). The others are drawn dimmed, which shows the branch
+// structure the dots alone leave out. nil when nothing is dimmed: with
+// the graph's lines, or no commit selected.
+func (m Model) related() []bool {
+	if m.lines || len(m.commits) == 0 {
+		return nil
+	}
+	sel, ok := m.index[m.selectedCommitID()]
+	if !ok {
+		return nil
+	}
+	// Commits come children first, so ancestors lie below the selection
+	// and descendants above it: one pass each way.
+	anc := make([]bool, len(m.commits))
+	anc[sel] = true
+	for i := sel; i < len(m.commits); i++ {
+		if anc[i] {
+			for _, p := range m.commits[i].Parents {
+				if j, ok := m.index[p]; ok {
+					anc[j] = true
+				}
+			}
+		}
+	}
+	out := anc
+	desc := make([]bool, len(m.commits))
+	desc[sel] = true
+	for i := sel - 1; i >= 0; i-- {
+		for _, p := range m.commits[i].Parents {
+			if j, ok := m.index[p]; ok && desc[j] {
+				desc[i], out[i] = true, true
+				break
+			}
+		}
+	}
+	return out
 }
 
 // commitLines is the side panel for a commit: the object as git stores

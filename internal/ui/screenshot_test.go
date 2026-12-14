@@ -24,6 +24,7 @@ func TestScreenshots(t *testing.T) {
 	style.Set("dark")
 	shots := []struct{ file, title, keys string }{
 		{"graph", "grove: the graph, and a commit as git stores it", "1 down down down down down down down down"},
+		{"related", "grove: a commit's history bright, the rest dimmed", "1" + strings.Repeat(" down", 12)},
 		{"changes", "grove: HEAD, the index and the work tree", "2 enter"},
 		{"branches", "grove: branches, ahead and behind", "3 down down"},
 		{"rebase", "grove: what would git rebase do?", "3 ] down r"},

@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- The graph keeps the selected commit's history bright, what it builds on and what was built on it, and dims the
+  rest, which shows the branches the dots alone leave out.
+
 ## [0.5.1] - 2026-12-14
 
 ### Added
