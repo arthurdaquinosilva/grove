@@ -109,6 +109,10 @@ type Source interface {
 	// Merge works out what merging theirs into ours would give, in the
 	// object store alone: the files that would conflict.
 	Merge(ctx context.Context, ours, theirs string) (Pick, error)
+	// ConflictBases is a conflicted file's conflicts with the merge base's
+	// side of each (as merge.conflictStyle=diff3 writes them), worked out
+	// from the versions the index holds, without touching the work tree.
+	ConflictBases(ctx context.Context, path string) ([]git.Conflict, error)
 	// Config is a git config value, "" when unset.
 	Config(ctx context.Context, key string) (string, error)
 

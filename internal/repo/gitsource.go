@@ -745,3 +745,36 @@ func (g *Git) Config(ctx context.Context, key string) (string, error) {
 	}
 	return s, err
 }
+
+// ConflictBases implements Source: git merge-file --diff3 on the index's
+// three versions of path, the base (stage 1), ours (2) and theirs (3), in
+// a temporary directory. A side the index lacks (both added the file, say)
+// is empty.
+func (g *Git) ConflictBases(ctx context.Context, path string) ([]git.Conflict, error) {
+	dir, err := os.MkdirTemp("", "grove-merge-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	var names []string
+	for _, stage := range []string{"2", "1", "3"} {
+		b, err := g.r.Run(ctx, nil, "cat-file", "blob", ":"+stage+":"+path)
+		if err != nil {
+			b = nil // this side does not have the file
+		}
+		name := filepath.Join(dir, "stage"+stage)
+		if err := os.WriteFile(name, b, 0o600); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	// merge-file exits with the number of conflicts; only a negative
+	// status (255 and above, or a signal) is a failure.
+	out, err := g.r.Run(ctx, nil, append([]string{"merge-file", "-p", "--diff3", "-L", "ours", "-L", "base", "-L", "theirs"}, names...)...)
+	if err != nil {
+		if c := exitCode(err); c <= 0 || c >= 127 {
+			return nil, err
+		}
+	}
+	return git.ParseConflicts(strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")), nil
+}

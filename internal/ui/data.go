@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -172,6 +173,7 @@ type fileDiff struct {
 	work             string         // blob id the work tree's version would get
 	lines            []string       // a conflicted file's lines, as the work tree has them
 	conflicts        []git.Conflict // and the conflicts in them
+	baseWorked       bool           // their bases were worked out from the index, not read from the file
 	eol              bool           // whether the file ends with a newline
 }
 
@@ -197,6 +199,7 @@ func (m Model) loadDiff(f git.FileStatus) tea.Cmd {
 			d.eol = strings.HasSuffix(text, "\n")
 			d.lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 			d.conflicts = git.ParseConflicts(d.lines)
+			d.baseWorked = fillBases(c, src, f.Path, d.conflicts)
 			return diffMsg{f.Path, d, src}
 		}
 		if f.HasStaged() {
@@ -267,3 +270,34 @@ func (m Model) loadPlan(op plan.Op, t plan.Target) tea.Cmd {
 
 // allRefs is every ref, the ones pointing at HEAD's remote included.
 func (m Model) allRefs() []git.Ref { return m.refs }
+
+// fillBases gives the conflicts the file wrote without their base (git's
+// default merge.conflictStyle) the base's side, worked out from the
+// index. Each is matched by its two sides, so conflicts already resolved
+// by hand do not shift the others. It reports whether it filled any.
+func fillBases(c context.Context, src repo.Source, path string, cs []git.Conflict) bool {
+	missing := false
+	for _, x := range cs {
+		missing = missing || !x.HasBase
+	}
+	if !missing {
+		return false
+	}
+	worked, err := src.ConflictBases(c, path)
+	if err != nil {
+		return false
+	}
+	filled := false
+	for i := range cs {
+		if cs[i].HasBase {
+			continue
+		}
+		for _, w := range worked {
+			if w.HasBase && slices.Equal(w.Ours, cs[i].Ours) && slices.Equal(w.Theirs, cs[i].Theirs) {
+				cs[i].Base, cs[i].HasBase, filled = w.Base, true, true
+				break
+			}
+		}
+	}
+	return filled
+}

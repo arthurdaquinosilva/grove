@@ -227,6 +227,11 @@ switches), and in a conflicted file
 and
 .B b
 keep ours, theirs or both of the selected conflict.
+Each conflict shows its base, what both sides started from, between ours and
+theirs; when the file's markers leave it out (git's default
+.BR merge.conflictStyle ),
+grove works it out from the index with
+.BR "git merge-file \-\-diff3" .
 .SS Branches
 .TP
 .B [ ]
@@ -238,7 +243,9 @@ Check out; new branch; check out by name; the previous branch; force check
 out; delete (here or on the remote); rename.
 .TP
 .B M r f u T P g o
-Merge into the current branch; rebase it onto this one (previewed);
+Merge into the current branch (previewed: a fast\-forward or the merge
+commit, and the files it would conflict on); rebase it onto this one
+(previewed);
 fast\-forward; set the upstream; tag; push a tag; reset to it; open a pull
 request.
 .TP

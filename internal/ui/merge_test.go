@@ -96,3 +96,49 @@ func TestPullPreview(t *testing.T) {
 		}
 	}
 }
+
+// A conflict's base, which git's default markers leave out, is worked out
+// from the index and drawn between ours and theirs.
+func TestConflictBase(t *testing.T) {
+	s := newSandbox(t)
+	s.commit("f.txt", "one\nbase line\nthree\n", "base")
+	s.git("checkout", "-q", "-b", "theirs")
+	s.commit("f.txt", "one\ntheir line\nthree\n", "theirs")
+	s.git("checkout", "-q", "main")
+	s.commit("f.txt", "one\nour line\nthree\n", "ours")
+	if out, err := exec.Command("git", "-C", s.dir, "merge", "theirs").CombinedOutput(); err == nil {
+		t.Fatalf("the merge did not conflict: %s", out)
+	}
+	m := press(s.model(), "2", "enter")
+	d := m.(Model).diffs["f.txt"]
+	if d == nil || len(d.conflicts) != 1 {
+		t.Fatalf("conflicts: %+v", d)
+	}
+	c := d.conflicts[0]
+	if !c.HasBase || !d.baseWorked || strings.Join(c.Base, "|") != "base line" ||
+		strings.Join(c.Ours, "|") != "our line" || strings.Join(c.Theirs, "|") != "their line" {
+		t.Fatalf("conflict: %+v, worked out %v", c, d.baseWorked)
+	}
+	v := view(m)
+	for _, w := range []string{"base line", "our line", "their line", "git merge-file --diff3"} {
+		if !strings.Contains(v, w) {
+			t.Errorf("the view lacks %q:\n%s", w, v)
+		}
+	}
+	// The three sides on one row, ours │ base │ theirs.
+	row := false
+	for _, l := range strings.Split(v, "\n") {
+		if strings.Contains(l, "our line") && strings.Contains(l, "base line") && strings.Contains(l, "their line") {
+			row = true
+		}
+	}
+	if !row {
+		t.Errorf("the sides are not in columns:\n%s", v)
+	}
+	// Keeping theirs resolves it as before.
+	m = press(m, "t")
+	noFailure(t, m)
+	if b := s.git("show", ":f.txt"); b != "one\ntheir line\nthree" {
+		t.Errorf("staged after t: %q", b)
+	}
+}

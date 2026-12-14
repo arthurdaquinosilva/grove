@@ -64,7 +64,8 @@ grove uses lazygit's keys (`?` lists them all) and explains each thing it shows.
   side and the staged and unstaged diffs, drawn as git-split-diffs draws them: old and new side by side with line
   numbers, syntax highlighting, and the words that changed picked out (one column when the terminal is narrow). `space` stages or unstages a file, `a` everything; in the detail
   (`enter`) `space` stages single lines (`v` for a range) or hunks (`a` switches), and a conflicted file's
-  conflicts are resolved one by one (`o` ours, `t` theirs, `b` both). `c` commits, `A` amends, `x` and `D`
+  conflicts are resolved one by one (`o` ours, `t` theirs, `b` both), each shown with its base, what both sides
+  started from, between ours and theirs (worked out with `git merge-file --diff3` when the file lacks it). `c` commits, `A` amends, `x` and `D`
   discard, `s` stashes, `i` ignores. `` ` `` shows the files as a tree, `ctrl+b` only staged, unstaged,
   tracked or untracked ones, and `ctrl+f` finds the commit your changes build on, to fix it up.
 - **Branches** (3): local branches, remote-tracking branches, tags and remotes (`[` `]` switch), how far each is

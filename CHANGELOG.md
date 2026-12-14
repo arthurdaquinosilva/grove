@@ -6,6 +6,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- A conflict shows its base, what both sides started from, beside ours and theirs (in columns when there is room),
+  even with git's default `merge.conflictStyle`, which leaves it out of the file: grove works it out from the index
+  (`git merge-file --diff3`).
 - Merges are previewed (`M` in Branches): a fast-forward, or the merge commit, with the files it would conflict on
   (`git merge-tree`, git 2.38 and newer). So is a pull when the branch and its upstream have diverged, as a merge or,
   under `pull.rebase`, a rebase.
