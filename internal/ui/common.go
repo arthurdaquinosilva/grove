@@ -203,8 +203,9 @@ func graphCells(cells []graph.Cell, w int, head bool, plain bool, node func(grap
 	for k := 0; k < n; k++ {
 		c := cells[k]
 		ch := string(c.Rune())
-		col := laneColor(c.Lane)
+		col := colGraphLine()
 		if c.Node {
+			col = laneColor(c.Lane)
 			if head {
 				ch = "◉"
 			}

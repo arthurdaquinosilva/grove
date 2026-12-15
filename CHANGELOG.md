@@ -7,6 +7,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - The graph with lines dims the commits unrelated to the selected one too, as the dots-only graph does.
+- The graph's lines are all one quiet colour; only the dots keep their lane's colour.
 
 ## [0.6.1] - 2026-12-14
 
