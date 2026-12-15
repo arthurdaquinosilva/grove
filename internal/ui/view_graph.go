@@ -223,11 +223,10 @@ func paint(s string, sel bool, st func(...string) string) string {
 
 // related marks, for the dots graph, the commits related to the selected
 // one: those it builds on (its ancestors) and those built on it (its
-// descendants). The others are drawn dimmed, which shows the branch
-// structure the dots alone leave out. nil when nothing is dimmed: with
-// the graph's lines, or no commit selected.
+// descendants). The others are drawn dimmed, so the selection's branch
+// stands out. nil when no commit is selected.
 func (m Model) related() []bool {
-	if m.lines || len(m.commits) == 0 {
+	if len(m.commits) == 0 {
 		return nil
 	}
 	sel, ok := m.index[m.selectedCommitID()]

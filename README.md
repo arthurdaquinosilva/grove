@@ -46,9 +46,9 @@ what would make it faster. `grove --debug FILE` logs every git command grove run
 
 grove uses lazygit's keys (`?` lists them all) and explains each thing it shows.
 
-- **Graph** (1): every branch's history in lanes, newest first, with the lines where they join and split. With
-  `graph = "dots"` it is the dots alone, and the selected commit's history (what it builds on, and what was built on
-  it) stays bright while the rest dims, so a branch still stands out. The side panel shows the selected commit exactly
+- **Graph** (1): every branch's history in lanes, newest first, with the lines where they join and split (or the
+  dots alone, with `graph = "dots"`). The selected commit's history (what it builds on, and what was built on it)
+  stays bright while the rest dims, so its branch stands out. The side panel shows the selected commit exactly
   as git stores it (its tree, parents, author and committer lines), the top of its tree with blob ids and sizes,
   and the files it changed. `enter` lists a commit's files and `enter` on a file shows its diff, as in lazygit
   (also in the Reflog and Stash); `esc` steps back. On a commit: reword (`r`), squash (`s`), fixup (`f`), drop (`d`), edit (`e`), move
@@ -114,7 +114,7 @@ or the files a merge would conflict on (worked out in advance with `git merge-tr
 
 ![What would git rebase do?](docs/rebase.svg)
 
-![With graph = "dots": a commit's history bright, the rest dimmed](docs/related.svg)
+![A commit's history bright, the rest dimmed](docs/related.svg)
 
 **Blame** (`b` on a file, in Changes or a commit's files): each line with the commit that last changed it. `enter`
 shows that commit in the graph, `L` every commit that changed the line (`git log -L`), and `[` the file as it was

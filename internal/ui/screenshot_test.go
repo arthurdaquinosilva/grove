@@ -39,13 +39,8 @@ func TestScreenshots(t *testing.T) {
 		{"learn", "grove: learn", "6"},
 	}
 	base := demoModel(150, 42)
-	dots := demoModelWith(150, 42, Options{Dots: true}) // the highlight is the dots graph's
 	for _, sh := range shots {
-		from := base
-		if sh.file == "related" {
-			from = dots
-		}
-		m := press(from, strings.Fields(sh.keys)...)
+		m := press(base, strings.Fields(sh.keys)...)
 		svg := ansisvg.Render(m.View(), ansisvg.Options{Title: sh.title})
 		path := filepath.Join(dir, sh.file+".svg")
 		if err := os.WriteFile(path, []byte(svg), 0o644); err != nil {
