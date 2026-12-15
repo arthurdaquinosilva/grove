@@ -20,8 +20,9 @@ import (
 //   - Cyan: commits behind, to be pulled in (inbound, as in pulse); in a
 //     conflict, theirs: the side coming in. Ours, HEAD's side, is accent.
 //
-// The graph's lanes use their own cycle of hues only to tell one line from
-// another; they mean nothing else, and mono draws them all alike. So does
+// The graph's dots use their own cycle of hues, a hue per lane, only to tell
+// one branch's commits from another's; they mean nothing else, and mono
+// draws them all alike. The lines joining them are all one quiet colour. So does
 // syntax highlighting in a diff (splitdiff.go), which never uses green or
 // red: in a diff those are the tints of added and removed lines, blended
 // from the theme's green and red into its background.
@@ -36,7 +37,9 @@ func colBehind() lipgloss.Color { return style.C.Cyan }
 func colOurs() lipgloss.Color   { return colHead() }
 func colTheirs() lipgloss.Color { return colBehind() }
 
-// laneColor is the colour of lane i of the graph.
+func colGraphLine() lipgloss.Color { return style.C.Muted }
+
+// laneColor is the colour of the dots in lane i of the graph.
 func laneColor(i int) lipgloss.Color {
 	cycle := []lipgloss.Color{style.C.Blue, style.C.Purple, style.C.Teal, style.C.Pink, style.C.Cyan, style.C.Orange}
 	if i < 0 {
