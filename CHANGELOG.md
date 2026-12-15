@@ -5,6 +5,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The graph with lines dims the commits unrelated to the selected one too, as the dots-only graph does.
+
 ## [0.6.1] - 2026-12-14
 
 ### Changed

@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// In the dots graph, selecting a commit dims those unrelated to it: not
-// what it builds on, and not built on it. With lines, nothing is dimmed.
+// Selecting a commit dims those unrelated to it: not what it builds on,
+// and not built on it. The same with the graph's lines or without.
 func TestRelatedCommits(t *testing.T) {
 	m := press(demoModelWith(160, 40, Options{Dots: true}), "1").(Model)
 	for i, c := range m.commits {
@@ -31,7 +31,7 @@ func TestRelatedCommits(t *testing.T) {
 		}
 	}
 	m.lines = true
-	if m.related() != nil {
-		t.Error("the graph with lines dims commits")
+	if lr := m.related(); len(lr) != len(rel) {
+		t.Error("the graph with lines does not dim commits")
 	}
 }
