@@ -46,6 +46,7 @@ command.1 = "echo one"
 func TestParseRefuses(t *testing.T) {
 	for _, bad := range []string{
 		`theme = dark`,
+		`cards = "round"`,
 		`tab = "files"`,
 		`graph = "curves"`,
 		`context = 0`,

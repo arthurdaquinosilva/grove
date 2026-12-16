@@ -8,6 +8,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/arthurdaquinosilva/grove/internal/repo"
+	"github.com/arthurdaquinosilva/tuikit/frametest"
+	"github.com/arthurdaquinosilva/tuikit/style"
 )
 
 // The selection steps through every commit, never onto a line joining
@@ -47,6 +49,15 @@ func TestGraphLinesSelection(t *testing.T) {
 // A click on a line joining lanes selects nothing; on a commit's line,
 // that commit.
 func TestGraphLinesClick(t *testing.T) {
+	for _, cards := range style.CardStyles() {
+		t.Run(cards, func(t *testing.T) {
+			frametest.WithCards(t, cards)
+			testGraphLinesClick(t)
+		})
+	}
+}
+
+func testGraphLinesClick(t *testing.T) {
 	m := press(demoModelWith(160, 40, Options{}), "1").(Model)
 	first, _, _ := m.tableGeometry()
 	join, own := -1, -1

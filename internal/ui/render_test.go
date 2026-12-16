@@ -144,6 +144,15 @@ var screens = []struct{ name, keys string }{
 
 // Every view must fill every terminal size exactly, in every theme.
 func TestFramesFitTerminal(t *testing.T) {
+	for _, cards := range style.CardStyles() {
+		t.Run(cards, func(t *testing.T) {
+			frametest.WithCards(t, cards)
+			testFramesFitTerminal(t)
+		})
+	}
+}
+
+func testFramesFitTerminal(t *testing.T) {
 	for _, theme := range style.Names() {
 		frametest.WithTheme(t, theme, termenv.TrueColor)
 		for _, sz := range frametest.Sizes {
@@ -206,6 +215,15 @@ func TestTabClicks(t *testing.T) {
 
 // A click on a row selects the commit drawn there, in every list.
 func TestRowClick(t *testing.T) {
+	for _, cards := range style.CardStyles() {
+		t.Run(cards, func(t *testing.T) {
+			frametest.WithCards(t, cards)
+			testRowClick(t)
+		})
+	}
+}
+
+func testRowClick(t *testing.T) {
 	for _, tb := range []string{"1", "2", "3", "4"} {
 		m := press(demoModel(160, 40), tb).(Model)
 		first, _, _ := m.tableGeometry()
@@ -487,6 +505,15 @@ func TestDetailWaitsForTheSelectionToSettle(t *testing.T) {
 // Clicks work as in lazygit: a file, the selected file again (its diff),
 // then a line of the diff.
 func TestClickFileThenDiffLine(t *testing.T) {
+	for _, cards := range style.CardStyles() {
+		t.Run(cards, func(t *testing.T) {
+			frametest.WithCards(t, cards)
+			testClickFileThenDiffLine(t)
+		})
+	}
+}
+
+func testClickFileThenDiffLine(t *testing.T) {
 	style.Set("mono")
 	defer style.Set("dark")
 	click := func(m tea.Model, x, y int) tea.Model {
