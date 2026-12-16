@@ -40,6 +40,7 @@ type config struct {
 	demo    bool
 	debug   string
 	theme   string
+	cards   string
 	version bool
 	doctor  bool
 	config  string // the config file
@@ -84,6 +85,7 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 	fs.BoolVar(&c.demo, "demo", false, "show a made-up repository instead of a real one")
 	fs.StringVar(&c.debug, "debug", "", "log every git command grove runs, with its time, to `file`")
 	fs.StringVar(&c.theme, "theme", "", "colour `theme`: "+strings.Join(style.Names(), ", ")+" (default dark; mono under NO_COLOR)")
+	fs.StringVar(&c.cards, "cards", "", "card `style`: bordered, or filled (a background instead of a border)")
 	fs.BoolVar(&c.version, "version", false, "print the version and exit")
 	fs.StringVar(&c.config, "config", cfg.Path(), "read settings from `file`")
 	fs.BoolVar(&c.initCfg, "init-config", false, "write a commented config file to start from (to --config's file) and exit")
@@ -136,6 +138,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if c.theme == "" {
 		c.theme = settings.Theme
+	}
+	if c.cards == "" {
+		c.cards = settings.Cards
+	}
+	if err := style.SetCards(c.cards); err != nil {
+		fmt.Fprintln(stderr, "grove:", err)
+		return 2
 	}
 	if err := style.Configure(c.theme); err != nil {
 		fmt.Fprintln(stderr, "grove:", err)

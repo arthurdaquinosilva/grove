@@ -27,6 +27,7 @@ import (
 // Config is the content of config.toml. Pointer fields are nil when unset.
 type Config struct {
 	Theme       string
+	Cards       string // bordered or filled
 	Tab         string // graph, changes, branches, reflog, stash or learn
 	Graph       string // lines or dots; "" when unset (lines)
 	IgnoreSpace *bool
@@ -52,6 +53,10 @@ const Template = `# grove configuration. Every setting is optional; command-line
 # Colour theme: dark, light, colorblind or mono (no colour, also chosen by
 # the NO_COLOR environment variable).
 # theme = "dark"
+
+# Cards: bordered, or filled (a background barely off the terminal's,
+# instead of a border).
+# cards = "bordered"
 
 # The view grove opens on: graph, changes, branches, reflog, stash, learn.
 # tab = "graph"
@@ -179,6 +184,10 @@ func (c *Config) set(key, raw string) error {
 	switch {
 	case key == "theme":
 		c.Theme, err = str()
+	case key == "cards":
+		if c.Cards, err = str(); err == nil && c.Cards != "bordered" && c.Cards != "filled" {
+			err = fmt.Errorf("cards: expected bordered or filled, got %q", c.Cards)
+		}
 	case key == "tab":
 		if c.Tab, err = str(); err == nil && !contains(Tabs, c.Tab) {
 			err = fmt.Errorf("tab: expected one of %s, got %q", strings.Join(Tabs, ", "), c.Tab)

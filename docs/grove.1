@@ -38,6 +38,10 @@ palette, distinguishable with any common colour\-vision deficiency) or mono
 .B NO_COLOR
 is set.
 .TP
+.BI \-\-cards " style"
+Cards: bordered (the default), or filled: on a background barely off the
+terminal\(aqs, instead of a border.
+.TP
 .B \-\-demo
 Show a made\-up repository instead of a real one.
 .TP
@@ -312,7 +316,7 @@ that no ref keeps; git's usual garbage collection removes them.
 .SH FILES
 .TP
 .I ~/.config/grove/config.toml
-Settings, all optional: theme, the view to open on, the graph (lines, or
+Settings, all optional: theme, cards, the view to open on, the graph (lines, or
 dots alone), diff options
 (ignore_whitespace, context), tree, refresh, and your own commands for the
 .B !

@@ -6,6 +6,7 @@ import (
 	"github.com/arthurdaquinosilva/grove/internal/repo"
 
 	"github.com/arthurdaquinosilva/tuikit/chrome"
+	"github.com/arthurdaquinosilva/tuikit/layout"
 	"github.com/arthurdaquinosilva/tuikit/widget"
 )
 
@@ -695,8 +696,8 @@ func (m Model) tableGeometry() (firstY, x0, x1 int) {
 	if bw >= sideBySide {
 		lw, _ = split(bw)
 	}
-	// The card's top border and padding row, the lines above, the titles.
-	return chrome.Top + 2 + m.above() + 1, 1, 1 + lw
+	// The card's top, the lines above, the titles.
+	return chrome.Top + widget.CardTop + m.above() + 1, 1, 1 + lw
 }
 
 func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
@@ -823,8 +824,8 @@ func (m Model) clickDetail(x, y int) (tea.Model, tea.Cmd) {
 	if !p.focus || m.tab != tabChanges {
 		return m, cmd
 	}
-	// The card's top border and padding row come before its first line.
-	row := clampScroll(p.scroll, len(m.detailLines()), m.detailRows()) + y - (chrome.Top + 2)
+	// The card's top comes before its first line.
+	row := clampScroll(p.scroll, len(m.detailLines()), m.detailRows()) + y - (chrome.Top + widget.CardTop)
 	if row < 0 {
 		return m, cmd
 	}
@@ -845,7 +846,7 @@ func (m Model) clickDetail(x, y int) (tea.Model, tea.Cmd) {
 			x0 = x1
 		}
 		i := hit[0]
-		if hits.split && x-(x0+3) > hits.left {
+		if hits.split && x-(x0+layout.GapX+2) > hits.left {
 			i = hit[1]
 		}
 		if i < 0 { // an empty side: the line on the other one

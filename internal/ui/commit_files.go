@@ -432,7 +432,7 @@ func (m Model) filesClick(x, y int) (tea.Model, tea.Cmd) {
 		m.cfiles[m.tab] = f
 		return m, nil
 	}
-	y0 := chrome.Top + 3 // the card's border, padding and titles
+	y0 := chrome.Top + widget.CardTop + 1 // the card's top and titles
 	rows := m.fileRows()
 	if x < x0 || x >= x1 || y < y0 || y >= y0+m.filesRows() {
 		return m, nil
