@@ -151,7 +151,7 @@ func (m Model) graphTable(w, h int) string {
 		cm := m.commits[gl.commit]
 		if !gl.own {
 			if c.ID == gcGraph {
-				return layout.Fit(graphCells(gl.cells, c.Width, false, false, nil), c.Width)
+				return layout.Fit(m.graphCells(gl.cells, c.Width, false, false, nil), c.Width)
 			}
 			return ""
 		}
@@ -159,9 +159,9 @@ func (m Model) graphTable(w, h int) string {
 		case gcGraph:
 			var node func(graph.Cell) (string, lipgloss.Color)
 			if dim(gl.commit) {
-				node = func(graph.Cell) (string, lipgloss.Color) { return "●", style.C.Muted }
+				node = func(graph.Cell) (string, lipgloss.Color) { return m.dot, style.C.Muted }
 			}
-			return layout.Fit(graphCells(gl.cells, c.Width, cm.ID == m.info.Head, sel, node), c.Width)
+			return layout.Fit(m.graphCells(gl.cells, c.Width, cm.ID == m.info.Head, sel, node), c.Width)
 		case gcMessage:
 			subject := repo.Clean(cm.Subject)
 			labels := m.labels(cm.ID, sel)

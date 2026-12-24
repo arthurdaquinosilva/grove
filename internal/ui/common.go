@@ -192,8 +192,8 @@ func (m Model) labels(id string, plain bool) string {
 }
 
 // graphCells draws a line of the graph, at most w cells wide. The node is
-// ◉ for the commit HEAD is on.
-func graphCells(cells []graph.Cell, w int, head bool, plain bool, node func(graph.Cell) (string, lipgloss.Color)) string {
+// ◉ for the commit HEAD is on, and the graph_dot setting for the others.
+func (m Model) graphCells(cells []graph.Cell, w int, head bool, plain bool, node func(graph.Cell) (string, lipgloss.Color)) string {
 	var b strings.Builder
 	n := len(cells)
 	cut := n > w
@@ -206,6 +206,7 @@ func graphCells(cells []graph.Cell, w int, head bool, plain bool, node func(grap
 		col := colGraphLine()
 		if c.Node {
 			col = laneColor(c.Lane)
+			ch = m.dot
 			if head {
 				ch = "◉"
 			}

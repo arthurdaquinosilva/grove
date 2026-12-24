@@ -14,6 +14,7 @@ func TestParse(t *testing.T) {
 theme = "light"   # after a value
 tab = 'branches'
 graph = "lines"
+graph_dot = "U+E1CF"
 ignore_whitespace = true
 context = 8
 tree = false
@@ -25,7 +26,7 @@ command.1 = "echo one"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Theme != "light" || c.Tab != "branches" || c.Graph != "lines" || c.IgnoreSpace == nil || !*c.IgnoreSpace || c.Context != 8 ||
+	if c.Theme != "light" || c.Tab != "branches" || c.Graph != "lines" || c.GraphDot != "\uE1CF" || c.IgnoreSpace == nil || !*c.IgnoreSpace || c.Context != 8 ||
 		c.Tree == nil || *c.Tree || c.Refresh != 5*time.Second || c.NoRefresh {
 		t.Errorf("%+v", c)
 	}
@@ -49,6 +50,17 @@ func TestParseRefuses(t *testing.T) {
 		`cards = "round"`,
 		`tab = "files"`,
 		`graph = "curves"`,
+		`graph_dot = ""`,
+		`graph_dot = " "`,
+		`graph_dot = "●●"`,
+		`graph_dot = "世"`,
+		`graph_dot = "U+4E16"`,
+		`graph_dot = "U+1B"`,
+		`graph_dot = "U+0301"`,
+		`graph_dot = "U+D800"`,
+		`graph_dot = "U+110000"`,
+		`graph_dot = "U+dot"`,
+		"graph_dot = \"\xff\"",
 		`context = 0`,
 		`context = 51`,
 		`tree = yes`,
@@ -63,6 +75,15 @@ func TestParseRefuses(t *testing.T) {
 	} {
 		if _, err := Parse(strings.NewReader(bad)); err == nil {
 			t.Errorf("%q: no error", bad)
+		}
+	}
+}
+
+// graph_dot takes the character itself or its code.
+func TestGraphDot(t *testing.T) {
+	for in, want := range map[string]string{"●": "●", "*": "*", "U+25CF": "●", "U+e1cf": "\uE1CF", "\uE1CF": "\uE1CF"} {
+		if c, err := Parse(strings.NewReader(`graph_dot = "` + in + `"`)); err != nil || c.GraphDot != want {
+			t.Errorf("%q: %q %v, want %q", in, c.GraphDot, err, want)
 		}
 	}
 }

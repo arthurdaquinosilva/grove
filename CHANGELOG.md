@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `graph_dot` in the settings chooses the character a commit is drawn as in the graph, for a font whose `●` sits off
+  the graph's lines: the character itself, or its code, such as `"U+25CF"`.
+
 ## [0.7.0] - 2026-12-16
 
 ### Added

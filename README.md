@@ -92,6 +92,7 @@ Everything is optional. `grove --init-config` writes a commented `~/.config/grov
 theme = "dark"              # dark, light, colorblind, mono
 tab = "graph"               # the view grove opens on
 graph = "lines"             # or "dots": each commit a dot in its lane, and no lines
+graph_dot = "●"             # the character a commit is drawn as, or its code: "U+25CF"
 ignore_whitespace = false   # diffs: ctrl+w
 context = 3                 # diffs: { }
 tree = false                # changed files as a tree: `

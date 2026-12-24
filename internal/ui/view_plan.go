@@ -77,9 +77,9 @@ func (m Model) planGraph(nodes []plan.Node, w int) []string {
 			r = dotted(r)
 		}
 		if r.Above != nil {
-			out = append(out, graphCells(r.Above, gw, false, false, nil))
+			out = append(out, m.graphCells(r.Above, gw, false, false, nil))
 		}
-		cells := graphCells(r.Cells, gw, n.Head, false, func(graph.Cell) (string, lipgloss.Color) {
+		cells := m.graphCells(r.Cells, gw, n.Head, false, func(graph.Cell) (string, lipgloss.Color) {
 			switch {
 			case n.New:
 				return "+", colAdd()
@@ -114,7 +114,7 @@ func (m Model) planGraph(nodes []plan.Node, w int) []string {
 		line := layout.Fit(cells, gw) + " " + id + " " + lab + subj
 		out = append(out, line)
 		if r.Below != nil {
-			out = append(out, graphCells(r.Below, gw, false, false, nil))
+			out = append(out, m.graphCells(r.Below, gw, false, false, nil))
 		}
 	}
 	return out

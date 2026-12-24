@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/arthurdaquinosilva/grove/internal/repo"
 	"github.com/arthurdaquinosilva/tuikit/frametest"
@@ -134,6 +135,26 @@ func TestGraphDots(t *testing.T) {
 	for _, l := range strings.Split(view(m), "\n") {
 		if strings.ContainsAny(l, "├┤╭╮╰╯─") && strings.Contains(l, "●") {
 			t.Errorf("a line beside a dot: %q", l)
+		}
+	}
+}
+
+// graph_dot changes the graph's dots, dimmed ones included, and nothing
+// else: HEAD stays ◉, and every line keeps its place.
+func TestGraphDotSetting(t *testing.T) {
+	const dot = "\uE1CF"
+	for _, dots := range []bool{false, true} {
+		table := func(o Options) string {
+			o.Dots = dots
+			m := press(demoModelWith(120, 40, o), "1").(Model)
+			return ansi.Strip(m.graphTable(100, 30))
+		}
+		plain, set := table(Options{}), table(Options{Dot: dot})
+		if !strings.Contains(plain, "●") || !strings.Contains(plain, "◉") {
+			t.Fatalf("the graph lacks a dot:\n%s", plain)
+		}
+		if want := strings.ReplaceAll(plain, "●", dot); set != want {
+			t.Errorf("got:\n%s\nwant:\n%s", set, want)
 		}
 	}
 }

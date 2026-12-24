@@ -22,6 +22,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Config is the content of config.toml. Pointer fields are nil when unset.
@@ -30,6 +34,7 @@ type Config struct {
 	Cards       string // bordered or filled
 	Tab         string // graph, changes, branches, reflog, stash or learn
 	Graph       string // lines or dots; "" when unset (lines)
+	GraphDot    string // the character a commit is drawn as; "" when unset (●)
 	IgnoreSpace *bool
 	Context     int           // diff context lines; 0 when unset
 	Tree        *bool         // files as a tree
@@ -64,6 +69,11 @@ const Template = `# grove configuration. Every setting is optional; command-line
 # The graph: "lines", with the lines that join and split the lanes, or
 # "dots", each commit a dot in its branch's lane and nothing else.
 # graph = "lines"
+
+# The character a commit is drawn as in the graph, or its code ("U+25CF"),
+# for a font whose ● sits off the graph's lines. The commit HEAD is on
+# stays ◉.
+# graph_dot = "●"
 
 # Diffs: ignore changes in whitespace (ctrl+w), and the lines of context
 # around each change ({ and }), 1 to 50.
@@ -196,6 +206,11 @@ func (c *Config) set(key, raw string) error {
 		if c.Graph, err = str(); err == nil && c.Graph != "dots" && c.Graph != "lines" {
 			err = fmt.Errorf(`graph: expected "dots" or "lines", got %q`, c.Graph)
 		}
+	case key == "graph_dot":
+		var s string
+		if s, err = str(); err == nil {
+			c.GraphDot, err = dot(s)
+		}
 	case key == "ignore_whitespace":
 		c.IgnoreSpace, err = boolean()
 	case key == "tree":
@@ -236,6 +251,26 @@ func (c *Config) set(key, raw string) error {
 		return fmt.Errorf("unknown setting %q", key)
 	}
 	return err
+}
+
+// dot reads graph_dot: one character, or its code as U+25CF. It must be one
+// cell wide, or it would push the graph's lines out of their lanes.
+// Private-use characters are fine: a patched font may keep its dot there.
+func dot(s string) (string, error) {
+	char := s
+	if code, ok := strings.CutPrefix(s, "U+"); ok {
+		n, err := strconv.ParseUint(code, 16, 32)
+		if err != nil || n > unicode.MaxRune {
+			return "", fmt.Errorf("graph_dot: %q is not a character's code", s)
+		}
+		char = string(rune(n))
+	}
+	r, size := utf8.DecodeRuneInString(char)
+	if size != len(char) || r == utf8.RuneError || !unicode.IsGraphic(r) && !unicode.Is(unicode.Co, r) ||
+		unicode.IsSpace(r) || ansi.StringWidth(char) != 1 {
+		return "", fmt.Errorf(`graph_dot: expected one character, one cell wide, or its code such as "U+25CF", got %q`, s)
+	}
+	return char, nil
 }
 
 func contains(s []string, v string) bool {
