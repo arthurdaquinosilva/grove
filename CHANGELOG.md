@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-23
+
 ### Added
 - `graph_dot` in the settings chooses the character a commit is drawn as in the graph, for a font whose `●` sits off
   the graph's lines: the character itself, or its code, such as `"U+25CF"`.
@@ -152,7 +154,9 @@ The first version.
   rebase to-do lists name commits by full id and keep each subject to one line, so a commit message cannot add
   steps to a rebase.
 
-[Unreleased]: https://github.com/arthurdaquinosilva/grove/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/arthurdaquinosilva/grove/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/arthurdaquinosilva/grove/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/arthurdaquinosilva/grove/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/arthurdaquinosilva/grove/compare/v0.5.1...v0.6.0
