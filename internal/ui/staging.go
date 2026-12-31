@@ -114,7 +114,16 @@ func (m Model) fileLines(w int) (out []string, hunkRows, rows []int, hits diffHi
 		if mode != "" && strings.Trim(mode, "0") != "" {
 			v += style.S.Muted.Render("  " + mode)
 		}
-		out = append(out, kv(name, v+style.S.Muted.Render(format.Truncate(note, max(0, w-kw-idw()-10))), kw))
+		// A note too long to sit beside the id goes on the line below it,
+		// whole, rather than cut.
+		if note != "" && kw+layout.Width(v)+layout.Width(note) > w {
+			out = append(out, kv(name, v, kw))
+			for _, l := range format.Wrap(strings.TrimSpace(note), max(1, w-kw)) {
+				out = append(out, strings.Repeat(" ", kw)+style.S.Muted.Render(l))
+			}
+			return
+		}
+		out = append(out, kv(name, v+style.S.Muted.Render(note), kw))
 	}
 	if f.Kind == git.Untracked {
 		ver("HEAD", "", "", "")

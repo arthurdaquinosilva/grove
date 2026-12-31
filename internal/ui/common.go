@@ -20,10 +20,38 @@ import (
 // to each other; narrower, the detail opens over the list.
 const sideBySide = 100
 
-// split divides a body w wide into the list and the detail.
-func split(w int) (list, detail int) {
+// split divides a body w wide into the list and the detail. The list
+// takes 56% at most, but no more than its rows need (Table.Width), down to
+// 30%: a short list of paths leaves the room to the diff beside it, where
+// lines are long. A list that needs the room, as the graph's messages do,
+// keeps its 56%.
+func (m Model) split(w int) (list, detail int) {
 	list = layout.Split(w-layout.GapX, 0.56, 0.44)[0]
+	if want := m.listWant(); want > 0 {
+		least := max(listLeast, (w-layout.GapX)*3/10)
+		list = min(list, max(want, least))
+	}
 	return list, w - layout.GapX - list
+}
+
+// listLeast is the narrowest a list beside its detail gets.
+const listLeast = 40
+
+// listWant is how wide the current list needs to be to show its rows in
+// full, or 0 when it should keep its usual share: lists whose last column
+// is a message or subject read better the wider they are.
+func (m Model) listWant() int {
+	switch {
+	case m.blame != nil || m.plan != nil:
+		// Drawn over the tab's own list: blame's text wants the room.
+		return 0
+	case m.filesOpen():
+		return m.filesTable().Width()
+	case m.tab == tabChanges:
+		t, _ := m.changesSpec()
+		return t.Width()
+	}
+	return 0
 }
 
 // master lays out a list card and its detail card: side by side when
@@ -38,7 +66,7 @@ func (m Model) master(w, h int, focus bool, list func(w, h int) string, detail f
 		return detail(w, h, true)
 	}
 	if w >= sideBySide {
-		lw, dw := split(w)
+		lw, dw := m.split(w)
 		return layout.Row(list(lw, h), detail(dw, h, focus))
 	}
 	if focus {
@@ -66,13 +94,13 @@ func (m Model) detailW() int {
 	if m.fullDetail() {
 		return bw
 	}
-	return detailWidth(bw)
+	return m.detailWidth(bw)
 }
 
 // detailWidth is the width of the detail card in a body w wide.
-func detailWidth(w int) int {
+func (m Model) detailWidth(w int) int {
 	if w >= sideBySide {
-		_, dw := split(w)
+		_, dw := m.split(w)
 		return dw
 	}
 	return w

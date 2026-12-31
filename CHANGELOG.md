@@ -5,6 +5,16 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Lists beside a detail take only the width their rows need, from 30% up to the 56% they always had: in Changes and
+  in a commit's or stash's files, the diff gets the rest. The graph, branches, reflog and stash lists keep their
+  share, as their messages want it.
+- A diff hunk that only adds lines (a new or untracked file) or only removes them takes one column across the whole
+  card, instead of a side-by-side view with one half empty.
+- Text meant to be read whole is no longer cut with `…`: menu descriptions wrap (tuikit v0.9.0), help shows long keys
+  in full, and the notes beside a file's three versions ("untracked: git does not know it yet") move to their own
+  line when they do not fit.
+
 ## [0.8.0] - 2026-12-23
 
 ### Added

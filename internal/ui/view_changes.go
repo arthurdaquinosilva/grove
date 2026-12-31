@@ -116,6 +116,12 @@ func (m Model) counts() (staged, unstaged, untracked, conflicts int) {
 }
 
 func (m Model) changesTable(w, h int) string {
+	t, info := m.changesSpec()
+	return t.Render("Changes", info, w, h, !m.panes[tabChanges].focus)
+}
+
+// changesSpec is the changes table, and its card's info.
+func (m Model) changesSpec() (widget.Table, string) {
 	files := m.files()
 	rows := m.changeRows()
 	s, u, n, c := m.counts()
@@ -183,7 +189,7 @@ func (m Model) changesTable(w, h int) string {
 		info = style.FG(colMod()).Render("▼ ") + style.S.Subtle.Render(fileFilterNames[m.fileFilter])
 		t.Empty = "No file matches the filter: ctrl+b changes it."
 	}
-	return t.Render("Changes", info, w, h, !m.panes[tabChanges].focus)
+	return t, info
 }
 
 // diffLinesMax is the most lines the Changes detail lays out: past it,

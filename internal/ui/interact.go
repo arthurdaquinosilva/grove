@@ -380,7 +380,7 @@ func (m Model) applyOp(msg opMsg) (Model, tea.Cmd) {
 
 func (m Model) failureKey(k string) (Model, tea.Cmd) {
 	f := *m.failure
-	lines := m.failureLines(widget.CardInner(detailWidth(m.bodyW())))
+	lines := m.failureLines(widget.CardInner(m.detailWidth(m.bodyW())))
 	if d, ok := move(k, m.detailRows(), len(lines)); ok {
 		f.scroll = clampScroll(f.scroll+d, len(lines), m.detailRows())
 		m.failure = &f

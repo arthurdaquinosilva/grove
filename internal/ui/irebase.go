@@ -261,7 +261,7 @@ func (m Model) viewIrebase(w, h int) string {
 		return widget.Card("The to-do list git will get", "", m.irebaseLines(widget.CardInner(w), widget.CardBody(h)), w, h, false)
 	}
 	if w >= sideBySide {
-		lw, dw := split(w)
+		lw, dw := m.split(w)
 		return layout.Row(list(lw, h), detail(dw, h, false))
 	}
 	return list(w, h)

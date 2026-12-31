@@ -171,55 +171,7 @@ func (m Model) filesRows() int {
 func (m Model) viewFiles(w, h int) string {
 	f := m.cfiles[m.tab]
 	list := func(w, h int) string {
-		_, chs := m.filesDetail()
-		rows := m.fileRows()
-		mw := 0
-		if m.patch != nil && m.patch.commit == f.id && m.canPatch() {
-			mw = 2
-		}
-		cols := []widget.Column{
-			{ID: 0, Title: "", Width: 8 + mw},
-			{ID: 1, Title: "PATH", Width: 12, Flex: true},
-		}
-		cell := func(i int, c widget.Column, sel bool) string {
-			r := rows[i]
-			if r.file < 0 {
-				if c.ID == 0 {
-					return ""
-				}
-				fold := "▾ "
-				if m.fcollapsed[r.dir] {
-					fold = "▸ "
-				}
-				return strings.Repeat("  ", r.depth) + paint(fold+repo.Clean(r.name)+"/", sel, style.S.Subtle.Render)
-			}
-			ch := chs[r.file]
-			if c.ID == 0 {
-				return m.patchMark(ch.Path, sel) + changeWord(ch.Status, sel)
-			}
-			path := repo.Clean(ch.Path)
-			if ch.OldPath != "" {
-				path = repo.Clean(ch.OldPath) + " → " + path
-			}
-			if m.tree {
-				path = strings.Repeat("  ", r.depth) + "  " + repo.Clean(r.name)
-				if ch.OldPath != "" {
-					path += " ← " + repo.Clean(ch.OldPath)
-				}
-			}
-			return paint(path, sel, style.S.Text.Render)
-		}
-		empty := "No files changed."
-		if f.from != "" {
-			empty = "No files differ: both commits have the same tree."
-		}
-		if d, _ := m.filesDetail(); d == nil || d.loading {
-			empty = "reading the commit …"
-		} else if d.err != nil {
-			empty = d.err.Error()
-		}
-		t := widget.Table{Columns: cols, Rows: len(rows), Cell: cell, Cursor: f.cur, Empty: empty}
-		return t.Render("Files", style.S.Muted.Render(cut(repo.Clean(f.label), max(0, w/2))), w, h, !f.focus)
+		return m.filesTable().Render("Files", style.S.Muted.Render(cut(repo.Clean(f.label), max(0, w/2))), w, h, !f.focus)
 	}
 	diff := func(w, h int, focused bool) string {
 		title := "Diff"
@@ -241,10 +193,63 @@ func (m Model) viewFiles(w, h int) string {
 		return diff(w, h, true)
 	}
 	if w >= sideBySide {
-		lw, dw := split(w)
+		lw, dw := m.split(w)
 		return layout.Row(list(lw, h), diff(dw, h, false))
 	}
 	return list(w, h)
+}
+
+// filesTable is the list of a commit's (or a comparison's) files.
+func (m Model) filesTable() widget.Table {
+	f := m.cfiles[m.tab]
+	_, chs := m.filesDetail()
+	rows := m.fileRows()
+	mw := 0
+	if m.patch != nil && m.patch.commit == f.id && m.canPatch() {
+		mw = 2
+	}
+	cols := []widget.Column{
+		{ID: 0, Title: "", Width: 8 + mw},
+		{ID: 1, Title: "PATH", Width: 12, Flex: true},
+	}
+	cell := func(i int, c widget.Column, sel bool) string {
+		r := rows[i]
+		if r.file < 0 {
+			if c.ID == 0 {
+				return ""
+			}
+			fold := "▾ "
+			if m.fcollapsed[r.dir] {
+				fold = "▸ "
+			}
+			return strings.Repeat("  ", r.depth) + paint(fold+repo.Clean(r.name)+"/", sel, style.S.Subtle.Render)
+		}
+		ch := chs[r.file]
+		if c.ID == 0 {
+			return m.patchMark(ch.Path, sel) + changeWord(ch.Status, sel)
+		}
+		path := repo.Clean(ch.Path)
+		if ch.OldPath != "" {
+			path = repo.Clean(ch.OldPath) + " → " + path
+		}
+		if m.tree {
+			path = strings.Repeat("  ", r.depth) + "  " + repo.Clean(r.name)
+			if ch.OldPath != "" {
+				path += " ← " + repo.Clean(ch.OldPath)
+			}
+		}
+		return paint(path, sel, style.S.Text.Render)
+	}
+	empty := "No files changed."
+	if f.from != "" {
+		empty = "No files differ: both commits have the same tree."
+	}
+	if d, _ := m.filesDetail(); d == nil || d.loading {
+		empty = "reading the commit …"
+	} else if d.err != nil {
+		empty = d.err.Error()
+	}
+	return widget.Table{Columns: cols, Rows: len(rows), Cell: cell, Cursor: f.cur, Empty: empty}
 }
 
 // changeDiffLines draws the selected file's diff within the commit.

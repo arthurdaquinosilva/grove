@@ -66,6 +66,33 @@ func TestSplitDiffPairsAndEmphasis(t *testing.T) {
 	}
 }
 
+// A hunk with nothing on one side (a new file, lines only added or only
+// removed) takes one column at any width, its text using all of it.
+func TestOneSidedHunkTakesOneColumn(t *testing.T) {
+	long := strings.Repeat("x", 150)
+	for _, text := range []string{
+		"@@ -0,0 +1,2 @@\n+package main\n+// " + long + "\n",
+		"@@ -1,3 +1,1 @@\n keep\n-gone\n-// " + long + "\n",
+	} {
+		d := git.ParseDiff([]byte("diff --git a/f.go b/f.go\n--- a/f.go\n+++ b/f.go\n" + text))
+		lay := layoutHunk(prepHunk("f.go", d.Hunks[0]), 200, 2, nil, nil)
+		if lay.split {
+			t.Errorf("one-sided hunk split: %q", text[:16])
+		}
+		for _, r := range lay.rows {
+			if strings.Contains(ansi.Strip(r), long[:120]) {
+				goto found
+			}
+		}
+		t.Errorf("the long line is not drawn across the width: %q", text[:16])
+	found:
+	}
+	d := git.ParseDiff([]byte(sampleDiff))
+	if !layoutHunk(prepHunk("x.go", d.Hunks[0]), 200, 2, nil, nil).split {
+		t.Error("a hunk that removes and adds should still split")
+	}
+}
+
 // Drawing hostile diff text never panics and keeps every row its width.
 func FuzzSplitDiff(f *testing.F) {
 	f.Add([]byte(sampleDiff), 90)
