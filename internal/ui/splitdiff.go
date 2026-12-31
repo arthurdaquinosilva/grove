@@ -480,9 +480,16 @@ func markCol(mark map[int]bool, i int) string {
 // layoutHunk draws a hunk's lines w wide, the lines in sel selected.
 // numW is the width of the line numbers. When mark is not nil, the gutter
 // has a column more, with a ● for the lines in it (a custom patch's).
+// A hunk is split old | new only when it is wide enough and both sides
+// change: one that only adds lines (a new file) or only removes them would
+// leave half the width empty, so it takes one column.
 func layoutHunk(lines []dline, w, numW int, sel, mark map[int]bool) hunkLayout {
 	lay := hunkLayout{first: map[int]int{}, mark: mark}
-	lay.split = w >= 2*splitMin+1
+	adds, dels := false, false
+	for _, l := range lines {
+		adds, dels = adds || l.sign == '+', dels || l.sign == '-'
+	}
+	lay.split = w >= 2*splitMin+1 && adds && dels
 	if lay.split {
 		lay.left = (w - 1) / 2
 		right := w - 1 - lay.left

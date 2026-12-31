@@ -370,7 +370,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if d, ok := move(k, m.detailRows(), len(m.logLines(80))); ok {
-			m.logScroll = clampScroll(m.logScroll+d, len(m.logLines(widget.CardInner(detailWidth(m.bodyW())))), m.detailRows())
+			m.logScroll = clampScroll(m.logScroll+d, len(m.logLines(widget.CardInner(m.detailWidth(m.bodyW())))), m.detailRows())
 		}
 		return m, nil
 	}
@@ -694,7 +694,7 @@ func (m Model) tableGeometry() (firstY, x0, x1 int) {
 	bw, _ := m.bodySize()
 	lw := bw
 	if bw >= sideBySide {
-		lw, _ = split(bw)
+		lw, _ = m.split(bw)
 	}
 	// The card's top, the lines above, the titles.
 	return chrome.Top + widget.CardTop + m.above() + 1, 1, 1 + lw
